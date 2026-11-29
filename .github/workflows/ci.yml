@@ -1,0 +1,19 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - name: Contracts (unit, fuzz, invariant)
+        working-directory: contracts
+        run: forge test -vv
+      - name: Shanghai bytecode check
+        working-directory: contracts
+        run: python3 script/check_shanghai.py
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Agents (unit + anvil end-to-end)
+        working-directory: agents
+        run: npm ci && npm test
