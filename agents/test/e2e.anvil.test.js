@@ -112,3 +112,24 @@ describe.skipIf(!hasAnvil)("full loop on local Aevum-shaped chain", () => {
     expect(kinds).toContain("courier-revoked");
   }, 60_000);
 });
+
+describe.skipIf(!hasAnvil)("bytecode match", () => {
+  it("deployed vault matches the artifact after masking immutables", async () => {
+    const { normalise } = await import("../src/verify-bytecode.js");
+    const port = PORT + 1;
+    const a = spawn(ANVIL, ["--port", String(port), "--chain-id", "44005", "--hardfork", "shanghai", "--silent"]);
+    try {
+      const pc = createPublicClient({ chain: aevum, transport: http(`http://127.0.0.1:${port}`) });
+      for (let i = 0; i < 50; i++) { try { await pc.getBlockNumber(); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+      const w = createWalletClient({ account: KEYS[0], chain: aevum, transport: http(`http://127.0.0.1:${port}`) });
+      const v = art("AirdropVault.sol/AirdropVault.json");
+      const ms = [KEYS[0].address, KEYS[1].address, KEYS[2].address];
+      const hash = await w.deployContract({ abi: v.abi, bytecode: v.bytecode.object, args: [KEYS[3].address, KEYS[0].address, ms], type: "legacy" });
+      const addr = (await pc.waitForTransactionReceipt({ hash })).contractAddress;
+      const refs = v.deployedBytecode.immutableReferences;
+      expect(normalise(await pc.getCode({ address: addr }), refs)).toBe(normalise(v.deployedBytecode.object, refs));
+    } finally {
+      a.kill();
+    }
+  }, 30_000);
+});
