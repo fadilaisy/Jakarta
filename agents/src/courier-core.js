@@ -62,7 +62,7 @@ export function createCourier({ publicClient, walletClient, vault, claims, now =
       const hash = await walletClient.writeContract({ ...request, type: "legacy" });
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
       if (receipt.status !== "success") throw httpError(502, `tx reverted ${hash}`);
-      return { hash, amount: entry.amount };
+      return { hash, amount: entry.amount, blockNumber: receipt.blockNumber.toString() };
     } catch (e) {
       if (e.status) throw e;
       throw httpError(400, e.shortMessage ?? e.message);
