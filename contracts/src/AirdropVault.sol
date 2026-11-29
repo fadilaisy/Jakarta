@@ -48,6 +48,7 @@ contract AirdropVault is EIP712, ReentrancyGuard {
         uint256 d;
         uint8 approvals; // bitmask of mayor indexes that approved
         bool executed;
+        uint64 expiresAt; // stale proposals cannot be approved
     }
 
     struct Round {
@@ -63,6 +64,8 @@ contract AirdropVault is EIP712, ReentrancyGuard {
         uint128 perClaimCap; // max per single claim
         uint64 expiry; //      unusable after this timestamp
     }
+
+    uint64 public constant PROPOSAL_TTL = 3 days;
 
     bytes32 public constant CLAIM_TYPEHASH =
         keccak256("Claim(uint256 round,address account,uint256 amount,address courier,uint256 deadline)");
@@ -100,6 +103,7 @@ contract AirdropVault is EIP712, ReentrancyGuard {
     error UnknownProposal();
     error AlreadyExecuted();
     error AlreadyApproved();
+    error ProposalExpired();
     error RoundStillOpen();
     error RoundClosed();
     error Underfunded(uint256 have, uint256 need);
@@ -284,7 +288,7 @@ contract AirdropVault is EIP712, ReentrancyGuard {
 
     function _propose(Action action, bytes32 a, uint256 b, uint256 c, uint256 d) internal returns (uint256 id) {
         id = _proposals.length;
-        _proposals.push(Proposal(action, a, b, c, d, 0, false));
+        _proposals.push(Proposal(action, a, b, c, d, 0, false, uint64(block.timestamp) + PROPOSAL_TTL));
         emit Proposed(id, action, msg.sender);
         _approve(id, msg.sender);
     }
@@ -293,6 +297,7 @@ contract AirdropVault is EIP712, ReentrancyGuard {
         if (id >= _proposals.length) revert UnknownProposal();
         Proposal storage p = _proposals[id];
         if (p.executed) revert AlreadyExecuted();
+        if (block.timestamp > p.expiresAt) revert ProposalExpired();
         uint8 bit = uint8(1 << _mayorIndex(mayor));
         if (p.approvals & bit != 0) revert AlreadyApproved();
         p.approvals |= bit;

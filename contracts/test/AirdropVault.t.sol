@@ -96,10 +96,19 @@ contract AirdropVaultTest is Base {
         vault.approve(id);
     }
 
+    function test_RevertWhen_ProposalExpired() public {
+        vm.prank(m0);
+        uint256 id = vault.proposeRound(root, total, uint64(block.timestamp + 30 days));
+        vm.warp(block.timestamp + vault.PROPOSAL_TTL() + 1);
+        vm.prank(m1);
+        vm.expectRevert(AirdropVault.ProposalExpired.selector);
+        vault.approve(id);
+    }
+
     function test_RevertWhen_ApprovedAfterDeadlinePassed() public {
         vm.prank(m0);
-        uint256 id = vault.proposeRound(root, total, deadline);
-        vm.warp(deadline + 1);
+        uint256 id = vault.proposeRound(root, total, uint64(block.timestamp + 1 hours));
+        vm.warp(block.timestamp + 2 hours);
         vm.prank(m1);
         vm.expectRevert(AirdropVault.BadParams.selector);
         vault.approve(id);
