@@ -4,6 +4,7 @@ pragma solidity 0.8.24;
 import {Base} from "./Base.t.sol";
 import {AirdropVault} from "../src/AirdropVault.sol";
 import {MockTUSD8} from "./utils/MockTUSD8.sol";
+import {Merkle} from "./utils/Merkle.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 contract AirdropVaultTest is Base {
@@ -352,6 +353,43 @@ contract AirdropVaultTest is Base {
         // users can claim again in the new round
         vm.prank(users[0]);
         vault.claim(amounts[0], _proof(0));
+    }
+
+    /// Town loop: round 1 closes, leftovers are swept, the vault is refilled, a new root is approved.
+    function test_TownLoop_SweepRefillNextRound() public {
+        _activate(deadline);
+        vm.prank(users[0]);
+        vault.claim(amounts[0], _proof(0));
+        vm.warp(deadline + 1);
+        vault.sweep();
+        assertEq(token.balanceOf(address(vault)), 0);
+
+        // round 2 list: citizen users[0] + newcomer
+        bytes32[] memory l2 = new bytes32[](2);
+        address newcomer = makeAddr("newcomer");
+        l2[0] = vault.leaf(users[0], AMT);
+        l2[1] = vault.leaf(newcomer, AMT);
+        bytes32 root2 = Merkle.root(l2);
+        uint64 d2 = uint64(block.timestamp + 7 days);
+
+        vm.prank(m0);
+        uint256 id = vault.proposeRound(root2, 2 * AMT, d2);
+        vm.prank(m2);
+        vm.expectRevert(abi.encodeWithSelector(AirdropVault.Underfunded.selector, 0, 2 * AMT));
+        vault.approve(id); // not refilled yet
+
+        mock.mint(address(vault), 2 * AMT);
+        vm.prank(m2);
+        vault.approve(id);
+        assertEq(vault.currentRound(), 2);
+
+        vm.prank(users[0]);
+        vault.claim(AMT, Merkle.proof(l2, 0));
+        assertTrue(vault.hasClaimed(2, users[0]));
+        // round-1 proof no longer works
+        vm.prank(users[1]);
+        vm.expectRevert(AirdropVault.InvalidProof.selector);
+        vault.claim(amounts[1], _proof(1));
     }
 
     // ------------------------------------------------------------------- fuzz

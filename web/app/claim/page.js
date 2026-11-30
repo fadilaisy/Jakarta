@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useState } from "react";
 import TopBar from "../../components/TopBar";
 import MiniHouse from "../../components/MiniHouse";
+import Appeal from "../../components/Appeal";
+import ScoutCounter from "../../components/ScoutCounter";
 import { short, tusd8, txUrl, addressUrl, wib, clock } from "../../lib/aevum";
 import { hasWallet, connect, switchToAevum, signClaim, onWalletChange } from "../../lib/wallet";
 import { quote as getQuote, relay, reviveTypedData, savePending, loadPending, clearPending } from "../../lib/courier";
@@ -147,6 +149,7 @@ export default function ClaimPage() {
         <div>
           <h1 className="h1">Claim your tUSD8</h1>
           <p className="lede">You sign a message. The Courier sends the transaction and pays the gas. You need 0 tQDAY.</p>
+          <ScoutCounter />
         </div>
 
         <div className="row3">
@@ -239,13 +242,7 @@ export default function ClaimPage() {
         </div>
 
         {/* Other states (only the one that applies is shown) */}
-        {phase === "not-eligible" && (
-          <section className="card state" data-testid="state-not-eligible">
-            <h2 className="h2">Not eligible</h2>
-            <p className="text">This wallet is not in the approved list.</p>
-            <a className="btn secondary" style={{ alignSelf: "flex-start" }} href={`/scout#${wallet?.address?.toLowerCase()}`}>See Scout reason →</a>
-          </section>
-        )}
+        {phase === "not-eligible" && wallet && <Appeal address={wallet.address} />}
         {phase === "claimed" && (
           <section className="card state" data-testid="state-claimed">
             <h2 className="h2">Already claimed</h2>

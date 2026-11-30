@@ -24,6 +24,47 @@ user wallet ──signs EIP-712 "Claim" (free)──► Courier ──claimFor()
 4. The user signs a typed-data `Claim(round, account, amount, courier, deadline)` in their wallet. It's free and sends no transaction.
 5. The Courier checks everything off-chain, simulates, then sends `claimFor`. The user receives tUSD8 with zero tQDAY in their wallet.
 
+## One real path on testnet
+
+`agents/scripts/testnet-path.js` runs the whole loop on Aevum in one command and prints the tx table for this README:
+
+1. Deploy `AirdropVault` and check the bytecode matches.
+2. Fund it with **one EIP-3009 `receiveWithAuthorization` signature**. The script checks tUSD8's EIP-712 domain before signing.
+3. Build a **real Merkle root**. Mayor A proposes it and Mayor B approves it, so it's 2-of-3 on-chain.
+4. Grant the scoped Courier the same way.
+5. A claimer wallet holding **0 tQDAY** signs the EIP-712 `Claim`, and the Courier relays it, so the claimer gets tUSD8 without paying gas.
+
+```bash
+cd agents
+AEVUM_RPC_URL=https://rpc-test.qday.info DEPLOYER_KEY=.. MAYOR_1_KEY=.. MAYOR_2=0x.. COURIER_KEY=.. CLAIMER_KEY=.. \
+  node scripts/testnet-path.js        # writes out/testnet-run.json + prints the tx table
+```
+
+You need 3 funded wallets: the deployer (tQDAY plus at least 0.1 tUSD8), Mayor B and the Courier (a little tQDAY each). The claimer and Mayor C need nothing. Keys stay on your machine. `test/e2e.testnet-path.anvil.test.js` rehearses the exact script on a local chain.
+
+## Scout is accountable: appeals and a false-positive counter
+
+- A flagged wallet sees **Scout's reason** on the claim page and can **appeal with a free signature** (EIP-712 `Appeal`, which proves they own the wallet).
+- A Mayor rules with a signed `Ruling`: `node src/mayor.js appeals` lists them and `node src/mayor.js rule <wallet> overturned|upheld "note"` decides. Only the 3 vault Mayors can rule, and only once per appeal.
+- Overturned flags are **Scout false positives**. They're counted publicly on the claim page ("2 flagged · 1 appealed · 1 overturned (50.0% false positives)") and served at `GET /scout/stats`. The full record is at `GET /appeals`.
+- Overturned wallets are **reinstated** in the next round's list (`next-round-cli.js` reads `out/appeals.json`).
+
+## Town loop: rounds and citizens
+
+Drop City runs in rounds. Each round has its own Merkle root, its own 2-of-3 Mayor approval and its own refill. A new round can only open after the last one's deadline.
+
+1. **Citizens.** Wallets that claimed honestly in round N are eligible again in round N+1, along with new opt-ins.
+2. **Scout learns from claim data.** Before round N+1, Scout checks what round-N claimers did with their tUSD8. If several of them forwarded it to the same address within a day, it flags them as a farm, even if they slipped past the funder check in round N.
+3. **Before/after in the report.** `beforeAfter` shows the clean and flagged counts before and after, every newly flagged wallet with its reason, and who didn't claim.
+
+```bash
+VAULT=0x.. ROUND=1 FROM_BLOCK=<deploy block> node src/next-round-cli.js out/round1/scout-report.json optins.json out/round2/scout-report.json
+node src/merkle-cli.js out/round2/scout-report.json out/round2/claims.json
+MAYOR_KEY=.. VAULT=.. node src/mayor.js propose-round out/round2/claims.json 72   # after a refill
+```
+
+`agents/test/e2e.rounds.anvil.test.js` runs both rounds end to end. In round 1, a 3-wallet farm gets past the funder check and claims, then forwards its tUSD8 to one address. Scout catches it from that claim data. In round 2, the honest citizens and a newcomer are approved, a citizen claims again, and the farm is refused.
+
 ## Repo layout
 
 | Path | What |
@@ -96,7 +137,7 @@ VAULT=0x.. node ../agents/src/verify-bytecode.js
 | Unclaimed funds stuck | After the deadline, anyone can `sweep()` to the fixed treasury. |
 | Wrong chain | Agents refuse any chain id other than 44005. |
 
-Tests: 40 Foundry tests (incl. fuzz and 4 invariants over 8,192 random calls each) and 16 agent tests, including a full loop on a local chain.
+Tests: 41 Foundry tests (incl. fuzz and 4 invariants over 8,192 random calls each) and 30 agent tests, including the full single-round loop and the 2-round town loop on a local chain.
 
 **Disclosure:** the 8-wallet sybil farm in the demo is seeded by us to show Scout working. The builder payout is real.
 

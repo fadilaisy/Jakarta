@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH)); }
 import { privateKeyToAccount } from "viem/accounts";
+import { execFileSync } from "node:child_process";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const SHOTS = process.env.SHOTS ?? "e2e/shots";
@@ -21,7 +22,10 @@ async function page(browser, { account, chainId = 44005, reject = false }) {
     const td = JSON.parse(json);
     delete td.types.EIP712Domain;
     const m = td.message;
-    const message = { ...m, round: BigInt(m.round), amount: BigInt(m.amount), deadline: BigInt(m.deadline) };
+    const big = (x) => (x === undefined ? undefined : BigInt(x));
+    const message = td.primaryType === "Claim"
+      ? { ...m, round: big(m.round), amount: big(m.amount), deadline: big(m.deadline) }
+      : { ...m, round: big(m.round), deadline: big(m.deadline) };
     return { result: await account.signTypedData({ domain: td.domain, types: td.types, primaryType: td.primaryType, message }) };
   });
   await p.addInitScript(({ address, chainId }) => {
@@ -56,14 +60,32 @@ try {
     ok(await p.getByRole("button", { name: "Switch to Aevum testnet" }).isVisible(), "wrong network -> Switch to Aevum testnet");
     await ctx.close();
   }
-  // Not eligible
+  // Not eligible -> Scout reason -> signed appeal -> Mayor overturns -> counter updates
   {
     const { p, ctx } = await page(browser, { account: stranger });
     await p.getByRole("button", { name: "Connect wallet" }).first().click();
     await p.getByTestId("state-not-eligible").waitFor();
-    ok(await p.getByText("This wallet is not in the approved list.").isVisible(), "stranger -> Not eligible + Scout link");
-    await p.screenshot({ path: `${SHOTS}/claim-not-eligible.png`, fullPage: true });
+    await p.getByTestId("scout-reason").waitFor();
+    ok((await p.getByTestId("scout-reason").textContent()).includes("Funded by"), "stranger -> Not eligible + Scout's reason");
+    await p.getByRole("button", { name: "Appeal this flag →" }).click();
+    await p.getByLabel("Why is Scout wrong?").fill("I funded this wallet from my own exchange account, not a farm.");
+    await p.screenshot({ path: `${SHOTS}/appeal-form.png`, fullPage: true });
+    await p.getByRole("button", { name: "Sign appeal (free)" }).click();
+    await p.getByTestId("appeal-status").filter({ hasText: "open" }).waitFor();
+    ok(true, "signed appeal submitted -> open");
     await ctx.close();
+
+    // A Mayor rules on it with the CLI (signed ruling)
+    execFileSync("node", ["src/mayor.js", "rule", stranger.address, "overturned", "own exchange funding, verified"], {
+      cwd: new URL("../../agents/", import.meta.url), env: { ...process.env, MAYOR_KEY: process.env.MAYOR2_KEY }, encoding: "utf8",
+    });
+    const again = await page(browser, { account: stranger });
+    await again.p.getByRole("button", { name: "Connect wallet" }).first().click();
+    await again.p.getByTestId("appeal-status").filter({ hasText: "overturned" }).waitFor();
+    await again.p.getByTestId("scout-counter").filter({ hasText: "1 overturned" }).waitFor();
+    ok((await again.p.getByTestId("scout-counter").textContent()).includes("50.0% false positives"), "Mayor overturns -> counter shows 1 overturned, 50.0% false positives");
+    await again.p.screenshot({ path: `${SHOTS}/appeal-overturned.png`, fullPage: true });
+    await again.ctx.close();
   }
   // Reject in wallet
   {

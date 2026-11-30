@@ -7,11 +7,14 @@
 //   revoke <courier>          (any one Mayor, instant)
 //   pause                     (any one Mayor, instant)
 //   propose-unpause
+//   appeals                                   (list Scout appeals; COURIER_URL)
+//   rule <wallet> <overturned|upheld> [note]  (sign a ruling on an appeal)
 import fs from "node:fs";
-import { createWalletClient, parseEventLogs } from "viem";
+import { createWalletClient, getAddress, parseEventLogs } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { aevum, transport, publicClient as makePublic, requireChain } from "./config.js";
 import { vaultAbi } from "./vault.js";
+import { rulingTypedData } from "./appeals.js";
 
 const [cmd, ...args] = process.argv.slice(2);
 const vault = process.env.VAULT;
@@ -58,6 +61,25 @@ switch (cmd) {
   case "propose-unpause":
     await send("proposeUnpause", []);
     break;
+  case "appeals": {
+    const list = await (await fetch(`${process.env.COURIER_URL ?? "http://localhost:8787"}/appeals`)).json();
+    if (!Array.isArray(list)) throw new Error(list.error ?? "unexpected response");
+    for (const a of list) console.log(`${a.status.padEnd(10)} round ${a.round} ${a.wallet}\n  Scout: ${a.scoutReason}\n  Appeal: ${a.reason}`);
+    break;
+  }
+  case "rule": {
+    const [walletAddr, decision, ...noteParts] = args;
+    const account = privateKeyToAccount(process.env.MAYOR_KEY);
+    const round = Number(await read("currentRound"));
+    const note = noteParts.join(" ");
+    const signature = await account.signTypedData(rulingTypedData({ wallet: getAddress(walletAddr), round, decision, note }));
+    const res = await fetch(`${process.env.COURIER_URL ?? "http://localhost:8787"}/appeal/ruling`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ wallet: walletAddr, round, decision, note, mayor: account.address, signature }),
+    });
+    console.log(res.status, await res.json());
+    break;
+  }
   default:
-    console.log("commands: status | propose-round | approve | propose-courier | revoke | pause | propose-unpause");
+    console.log("commands: status | propose-round | approve | propose-courier | revoke | pause | propose-unpause | appeals | rule");
 }
