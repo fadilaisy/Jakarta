@@ -56,7 +56,7 @@ describe("planNextRound", () => {
   it("previously flagged stay out, and the report has before/after", () => {
     expect(plan.list.some((l) => l.address === A(0xf1))).toBe(false);
     expect(plan.before).toEqual({ clean: 6, flagged: 1 });
-    expect(plan.after).toEqual({ clean: 3, flagged: 5, citizens: 2, newcomers: 1 });
+    expect(plan.after).toEqual({ clean: 3, flagged: 5, citizens: 2, newcomers: 1, reinstated: 0 });
     expect(plan.didNotClaim).toEqual([A(6)]);
   });
 });
@@ -74,5 +74,15 @@ describe("tokenTransfersOut", () => {
     };
     const out = await tokenTransfersOut(me, { explorer: "x", token: A(0xaa), sinceTs: 45, fetchImpl });
     expect(out).toEqual([{ from: me, to: SINK, value: "100000", timestamp: 60 }]);
+  });
+});
+
+describe("planNextRound with overturned appeals", () => {
+  it("reinstates a Scout false positive and drops it from the flagged list", () => {
+    const prev = { clean: [{ address: A(1) }], sybil: [{ address: A(0xf1), reason: "shared funder" }, { address: A(0xf2), reason: "shared funder" }] };
+    const plan = planNextRound({ prev, claimed: [A(1)], consolidation: [], amount: "1", overturned: [A(0xf1)] });
+    expect(plan.list.map((l) => [l.address, l.status])).toEqual([[A(1), "citizen"], [A(0xf1), "reinstated"]]);
+    expect(plan.sybil.map((s) => s.address)).toEqual([A(0xf2)]);
+    expect(plan.after.reinstated).toBe(1);
   });
 });

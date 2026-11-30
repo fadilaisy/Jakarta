@@ -39,7 +39,12 @@ const fresh = optins.filter((o) => !claimed.includes(o.address.toLowerCase()));
 const records = await lookupAll(fresh.map((o) => o.address), { explorer: EXPLORER });
 const v = verdicts(fresh.map((o) => ({ address: o.address, amount })), clusterByFunder(records, { ignore }));
 
-const plan = planNextRound({ prev, claimed, consolidation, newSybil: v.sybil, newClean: v.clean.map((c) => c.address), amount });
+// Appeals a Mayor overturned are Scout false positives: those wallets come back.
+const appealsFile = process.env.APPEALS_FILE ?? "out/appeals.json";
+const overturned = fs.existsSync(appealsFile)
+  ? JSON.parse(fs.readFileSync(appealsFile, "utf8")).appeals.filter((a) => a.status === "overturned" && a.round === round).map((a) => a.wallet)
+  : [];
+const plan = planNextRound({ prev, claimed, consolidation, newSybil: v.sybil, newClean: v.clean.map((c) => c.address), amount, overturned });
 
 let summary = null;
 if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) {
@@ -54,7 +59,7 @@ const report = {
   generatedAt: new Date().toISOString(),
   clean: plan.list, // merkle-cli reads this
   sybil: plan.sybil,
-  beforeAfter: { before: plan.before, after: plan.after, newlyFlagged: plan.newlyFlagged, didNotClaim: plan.didNotClaim },
+  beforeAfter: { before: plan.before, after: plan.after, newlyFlagged: plan.newlyFlagged, didNotClaim: plan.didNotClaim, reinstatedByAppeal: overturned },
   consolidation,
   summary,
 };

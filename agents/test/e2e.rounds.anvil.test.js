@@ -88,7 +88,7 @@ describe.skipIf(!hasAnvil)("town loop: 2 rounds with citizens and claim-data Sco
 
     expect(plan.newlyFlagged.map((f) => f.address).sort()).toEqual(farm.map((f) => f.address.toLowerCase()).sort());
     expect(plan.before).toEqual({ clean: 5, flagged: 1 });
-    expect(plan.after).toEqual({ clean: 3, flagged: 4, citizens: 2, newcomers: 1 });
+    expect(plan.after).toEqual({ clean: 3, flagged: 4, citizens: 2, newcomers: 1, reinstated: 0 });
 
     // Round 2 can only open after round 1 closes
     const r2 = toClaimsFile(buildTree(plan.list));

@@ -37,3 +37,24 @@ export const loadPending = () => {
   }
 };
 export const clearPending = () => localStorage.removeItem(KEY);
+
+// Scout accountability
+export const scoutInfo = (address) => call(`/scout/${address}`);
+export const scoutStats = () => call("/scout/stats");
+export const sendAppeal = (payload) =>
+  call("/appeal", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+
+/** Same typed data as agents/src/appeals.js. Signing is free. */
+export const appealTypedData = ({ wallet, round, reason, deadline }) => ({
+  domain: { name: "DropCity Scout", version: "1", chainId: 44005 },
+  types: {
+    Appeal: [
+      { name: "wallet", type: "address" },
+      { name: "round", type: "uint256" },
+      { name: "reason", type: "string" },
+      { name: "deadline", type: "uint256" },
+    ],
+  },
+  primaryType: "Appeal",
+  message: { wallet, round: BigInt(round), reason, deadline: BigInt(deadline) },
+});

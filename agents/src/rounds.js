@@ -45,9 +45,11 @@ export function consolidationClusters(transfers, claimers, { minCluster = 3, max
  * @param {{address:string,reason:string}[]} p.newSybil       Scout verdicts on the new opt-ins
  * @param {string[]} p.newClean          new opt-ins Scout passed
  * @param {string} p.amount              per-wallet amount for round N+1 (tUSD8 units)
+ * @param {string[]} [p.overturned]      wallets whose appeal a Mayor upheld in their favour (Scout false positives)
  */
-export function planNextRound({ prev, claimed, consolidation, newSybil = [], newClean = [], amount }) {
-  const prevSybil = new Map(prev.sybil.map((s) => [s.address.toLowerCase(), s.reason]));
+export function planNextRound({ prev, claimed, consolidation, newSybil = [], newClean = [], amount, overturned = [] }) {
+  const reinstated = new Set(overturned.map((a) => a.toLowerCase()));
+  const prevSybil = new Map(prev.sybil.filter((s) => !reinstated.has(s.address.toLowerCase())).map((s) => [s.address.toLowerCase(), s.reason]));
   const caught = new Map();
   for (const c of consolidation) {
     for (const m of c.members) {
@@ -65,14 +67,19 @@ export function planNextRound({ prev, claimed, consolidation, newSybil = [], new
   const flaggedSet = new Set([...prevSybil.keys(), ...newlyFlagged.map((f) => f.address)]);
   const newcomers = newClean.map((a) => a.toLowerCase()).filter((a) => !citizenSet.has(a) && !flaggedSet.has(a));
 
-  const list = [...citizens.map((address) => ({ address, amount, status: "citizen" })), ...newcomers.map((address) => ({ address, amount, status: "new" }))];
+  const back = [...reinstated].filter((a) => !citizenSet.has(a) && !newcomers.includes(a));
+  const list = [
+    ...citizens.map((address) => ({ address, amount, status: "citizen" })),
+    ...newcomers.map((address) => ({ address, amount, status: "new" })),
+    ...back.map((address) => ({ address, amount, status: "reinstated" })),
+  ];
   const sybil = [
-    ...prev.sybil.map((s) => ({ ...s, address: s.address.toLowerCase(), since: "earlier round" })),
+    ...prev.sybil.filter((s) => !reinstated.has(s.address.toLowerCase())).map((s) => ({ ...s, address: s.address.toLowerCase(), since: "earlier round" })),
     ...newlyFlagged.map((f) => ({ ...f, since: "this round (claim data)" })),
     ...newSybil.map((s) => ({ ...s, address: s.address.toLowerCase(), since: "this round (new opt-in)" })),
   ];
   const before = { clean: prev.clean.length, flagged: prev.sybil.length };
-  const after = { clean: list.length, flagged: sybil.length, citizens: citizens.length, newcomers: newcomers.length };
+  const after = { clean: list.length, flagged: sybil.length, citizens: citizens.length, newcomers: newcomers.length, reinstated: back.length };
   const didNotClaim = prev.clean.map((c) => c.address.toLowerCase()).filter((a) => !claimed.includes(a));
   return { list, sybil, newlyFlagged, didNotClaim, before, after };
 }
