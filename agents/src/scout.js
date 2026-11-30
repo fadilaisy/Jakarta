@@ -111,3 +111,18 @@ export async function explain({ clusters, cleanCount, sybilCount }, { client, mo
   if (response.stop_reason === "refusal") return null;
   return response.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim() || null;
 }
+
+/**
+ * tUSD8 transfers out of `address` since `sinceTs` (Blockscout tokentx, no getLogs cap).
+ * @returns {Promise<{from:string,to:string,value:string,timestamp:number}[]>}
+ */
+export async function tokenTransfersOut(address, { explorer, token, sinceTs = 0, fetchImpl = fetch }) {
+  const url = `${explorer}/api?module=account&action=tokentx&address=${address}&contractaddress=${token}&sort=asc&page=1&offset=100`;
+  const res = await fetchImpl(url);
+  if (!res.ok) throw new Error(`explorer ${res.status} for ${address}`);
+  const body = await res.json();
+  const txs = Array.isArray(body.result) ? body.result : [];
+  return txs
+    .filter((t) => t.from?.toLowerCase() === address.toLowerCase() && Number(t.timeStamp) >= sinceTs)
+    .map((t) => ({ from: t.from.toLowerCase(), to: t.to.toLowerCase(), value: t.value, timestamp: Number(t.timeStamp) }));
+}
