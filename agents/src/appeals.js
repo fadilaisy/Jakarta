@@ -23,6 +23,8 @@ export const rulingTypes = {
 export const appealTypedData = (m) => ({ domain, types: appealTypes, primaryType: "Appeal", message: { ...m, round: BigInt(m.round), deadline: BigInt(m.deadline) } });
 export const rulingTypedData = (m) => ({ domain, types: rulingTypes, primaryType: "Ruling", message: { ...m, round: BigInt(m.round) } });
 
+export const APPEAL_WINDOW_SECONDS = 10 * 24 * 3600;
+
 const err = (status, message) => Object.assign(new Error(message), { status });
 
 export function createAppealStore(file) {
@@ -41,15 +43,18 @@ export function createAppealStore(file) {
 /**
  * @param {Map<string,string>} flagged  wallet -> Scout reason, for this round
  */
-export async function submitAppeal(store, { wallet, round, reason, deadline, signature }, { flagged, now = () => Math.floor(Date.now() / 1000) }) {
+export async function submitAppeal(store, { wallet, round, reason, deadline, signature }, { flagged, flaggedAt, windowSeconds = APPEAL_WINDOW_SECONDS, now = () => Math.floor(Date.now() / 1000) }) {
   const w = wallet.toLowerCase();
+  if (!Number.isFinite(Number(flaggedAt)) || flaggedAt === null || flaggedAt === undefined) throw err(500, "flag publish time unknown");
+  const closesAt = Number(flaggedAt) + windowSeconds;
+  if (now() > closesAt) throw err(410, "appeal window closed (10 days after the flag was published)");
   if (!flagged.has(w)) throw err(400, "this wallet is not flagged by Scout");
   if (typeof reason !== "string" || reason.trim().length < 10 || reason.length > 500) throw err(400, "reason must be 10-500 characters");
   if (Number(deadline) < now()) throw err(400, "appeal signature expired");
   if (store.find(w, round)) throw err(409, "an appeal for this round already exists");
   const ok = await verifyTypedData({ address: getAddress(w), ...appealTypedData({ wallet: getAddress(w), round, reason, deadline }), signature });
   if (!ok) throw err(401, "bad signature");
-  const appeal = { wallet: w, round: Number(round), reason: reason.trim(), scoutReason: flagged.get(w), status: "open", submittedAt: new Date(now() * 1000).toISOString(), signature };
+  const appeal = { wallet: w, round: Number(round), reason: reason.trim(), scoutReason: flagged.get(w), status: "open", submittedAt: new Date(now() * 1000).toISOString(), windowClosesAt: new Date(closesAt * 1000).toISOString(), signature };
   store.add(appeal);
   return appeal;
 }

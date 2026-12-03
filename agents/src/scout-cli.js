@@ -26,7 +26,7 @@ if (hasKey) {
   }
 }
 
-const report = { generatedAt: new Date().toISOString(), clean, sybil, clusters, lookups: records, summary };
+const report = { generatedAt: new Date().toISOString(), publishedAt: Math.floor(Date.now() / 1000), clean, sybil, clusters, lookups: records, summary };
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
 fs.writeFileSync(outFile, JSON.stringify(report, null, 2));
 console.log(`Scout: ${clean.length} clean, ${sybil.length} flagged in ${clusters.length} clusters -> ${outFile}`);
