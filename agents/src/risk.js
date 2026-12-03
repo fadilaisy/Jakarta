@@ -2,6 +2,9 @@
 // Builds on clusterByFunder (scout.js) and consolidationClusters (rounds.js): the clusters are
 // computed elsewhere and passed in. Rules decide the score; the LLM only explains the review band.
 
+import fs from "node:fs";
+import path from "node:path";
+
 export const DEFAULT_WEIGHTS = Object.freeze({
   sharedFunder: 40,
   sharedDestination: 40,
@@ -167,13 +170,16 @@ export function partitionByBand(candidates, scored) {
  * @param {Record<string,number>} weights
  * @param {{wallet:string, status:string}[]} appeals  appeal records (only status "overturned" counts)
  * @param {{address:string, signals:{id:string}[]}[]} scored  the report's scored wallets
+ * @param {object} [opts]
+ * @param {number} [opts.round]  the round being closed. When set, only appeals with `a.round === round` count,
+ *                               so an earlier round's appeals are never counted twice. Omit to count every appeal.
  * @returns {{weights:Record<string,number>, changes:{id:string, from:number, to:number, overturnedWithSignal:number}[]}}
  */
-export function adjustWeights(weights, appeals, scored, { minShare = 0.5, minOverturned = 2, step = 0.25, floor = 0 } = {}) {
+export function adjustWeights(weights, appeals, scored, { minShare = 0.5, minOverturned = 2, step = 0.25, floor = 0, round } = {}) {
   const next = { ...weights };
   const changes = [];
   const byAddr = new Map((scored ?? []).map((s) => [s.address.toLowerCase(), s]));
-  const overturned = (appeals ?? []).filter((a) => a.status === "overturned");
+  const overturned = (appeals ?? []).filter((a) => a.status === "overturned" && (round === undefined || Number(a.round) === Number(round)));
   if (!overturned.length) return { weights: next, changes };
 
   const counts = new Map();
@@ -193,4 +199,44 @@ export function adjustWeights(weights, appeals, scored, { minShare = 0.5, minOve
     changes.push({ id, from, to, overturnedWithSignal: n });
   }
   return { weights: next, changes };
+}
+
+
+// ---- Learned weights on disk -------------------------------------------------------------------
+// File format: { weights, appliedRounds: [1, 2, ..] }. The older format (a plain { signalId: points }
+// object) is still read, and is rewritten in the new format on the next save.
+
+/** Where learned weights live. Override with WEIGHTS_FILE. */
+export const weightsFilePath = () => process.env.WEIGHTS_FILE ?? "out/scout-weights.json";
+
+/** Read the weights file as `{ weights, appliedRounds }`. A missing file gives empty weights and no rounds. */
+export function readWeightsFile(file = weightsFilePath()) {
+  if (!fs.existsSync(file)) return { weights: {}, appliedRounds: [] };
+  const saved = JSON.parse(fs.readFileSync(file, "utf8")) ?? {};
+  if (saved.weights && typeof saved.weights === "object") {
+    return { weights: saved.weights, appliedRounds: Array.isArray(saved.appliedRounds) ? saved.appliedRounds.map(Number) : [] };
+  }
+  return { weights: saved, appliedRounds: [] }; // old plain-object format
+}
+
+/** Learned weights, with any missing signal falling back to DEFAULT_WEIGHTS. */
+export function loadWeights(file = weightsFilePath()) {
+  return { ...DEFAULT_WEIGHTS, ...readWeightsFile(file).weights };
+}
+
+/**
+ * Close `round`: lower weights from that round's overturned appeals, once. If `round` is already in
+ * `appliedRounds` nothing changes and `changes` is []. Saves `{ weights, appliedRounds }` to `file`.
+ * @returns {{weights:Record<string,number>, changes:object[], skipped:boolean, appliedRounds:number[]}}
+ */
+export function learnFromAppeals({ file = weightsFilePath(), round, appeals, scored, options = {} }) {
+  const saved = readWeightsFile(file);
+  const current = { ...DEFAULT_WEIGHTS, ...saved.weights };
+  const r = Number(round);
+  if (saved.appliedRounds.includes(r)) return { weights: current, changes: [], skipped: true, appliedRounds: saved.appliedRounds };
+  const learned = adjustWeights(current, appeals, scored, { ...options, round: r });
+  const appliedRounds = [...saved.appliedRounds, r].sort((a, b) => a - b);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ weights: learned.weights, appliedRounds }, null, 2));
+  return { weights: learned.weights, changes: learned.changes, skipped: false, appliedRounds };
 }
