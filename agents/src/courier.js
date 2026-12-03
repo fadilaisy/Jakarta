@@ -6,6 +6,8 @@
 //   GET  /scout/:address  -> Scout reason + appeal status     GET /scout/stats -> false-positive counter
 //   POST /appeal          -> flagged wallet's signed appeal    POST /appeal/ruling -> a Mayor's signed ruling
 //   GET  /appeals         -> all appeals (public record)
+//   GET  /review          -> wallets in Scout's review band, each with its Mayor decision (or null)
+//   POST /review/decision -> one Mayor's signed approve/reject for a review-band wallet
 import http from "node:http";
 import fs from "node:fs";
 import { createWalletClient } from "viem";
@@ -13,7 +15,8 @@ import { privateKeyToAccount } from "viem/accounts";
 import { aevum, transport, publicClient as makePublic, requireChain } from "./config.js";
 import { createCourier } from "./courier-core.js";
 import { vaultAbi } from "./vault.js";
-import { createAppealStore, submitAppeal, resolveAppeal, scoutStats } from "./appeals.js";
+import { createAppealStore, submitAppeal, resolveAppeal, scoutStats, APPEAL_WINDOW_SECONDS } from "./appeals.js";
+import { createReviewStore, recordReviewDecision, reportRound, reviewFilePath } from "./review.js";
 
 const claims = JSON.parse(fs.readFileSync(process.env.CLAIMS_FILE ?? "out/claims.json", "utf8"));
 const publicClient = makePublic();
@@ -22,11 +25,22 @@ const walletClient = createWalletClient({ account: privateKeyToAccount(process.e
 const c = createCourier({ publicClient, walletClient, vault: process.env.VAULT, claims });
 
 // Scout accountability: flagged wallets + appeals (SCOUT_REPORT, APPEALS_FILE)
-const scout = fs.existsSync(process.env.SCOUT_REPORT ?? "out/scout-report.json")
-  ? JSON.parse(fs.readFileSync(process.env.SCOUT_REPORT ?? "out/scout-report.json", "utf8"))
-  : { sybil: [] };
+const scoutFile = process.env.SCOUT_REPORT ?? "out/scout-report.json";
+const loadReport = () => (fs.existsSync(scoutFile) ? JSON.parse(fs.readFileSync(scoutFile, "utf8")) : { sybil: [], review: [] });
+const scout = loadReport();
+// Unix seconds when the flag list was published (publishedAt, else generatedAt)
+const flaggedAt = scout.publishedAt ?? (scout.generatedAt ? Math.floor(Date.parse(scout.generatedAt) / 1000) : undefined);
+// A wallet a Mayor rejected after review is flagged at the rejection (`flaggedAt` on its sybil entry),
+// so its 10-day appeal window starts then, not at the report's publish time.
+const flaggedAtOf = new Map(scout.sybil.filter((s) => s.flaggedAt != null).map((s) => [s.address.toLowerCase(), Number(s.flaggedAt)]));
+const flaggedAtFor = (address) => flaggedAtOf.get(String(address).toLowerCase()) ?? flaggedAt;
+const windowClosesAtFor = (address) => {
+  const t = flaggedAtFor(address);
+  return Number.isFinite(Number(t)) && t != null ? new Date((Number(t) + APPEAL_WINDOW_SECONDS) * 1000).toISOString() : null;
+};
 const flagged = new Map(scout.sybil.map((s) => [s.address.toLowerCase(), s.reason]));
 const appeals = createAppealStore(process.env.APPEALS_FILE ?? "out/appeals.json");
+const reviews = createReviewStore(reviewFilePath());
 const mayors = () => Promise.all([0, 1, 2].map((i) => publicClient.readContract({ address: process.env.VAULT, abi: vaultAbi, functionName: "mayors", args: [BigInt(i)] })));
 const currentRound = async () => Number((await c.state()).round);
 
@@ -70,11 +84,27 @@ http
       if (req.method === "GET" && url.pathname.startsWith("/scout/")) {
         const a = url.pathname.split("/")[2].toLowerCase();
         const round = await currentRound();
-        return json(res, 200, { round, flagged: flagged.has(a), reason: flagged.get(a) ?? null, appeal: appeals.find(a, round) ?? null });
+        return json(res, 200, { round, flagged: flagged.has(a), reason: flagged.get(a) ?? null, appeal: appeals.find(a, round) ?? null, appealWindowClosesAt: windowClosesAtFor(a) });
       }
       if (req.method === "GET" && url.pathname === "/appeals") return json(res, 200, appeals.all());
-      if (req.method === "POST" && url.pathname === "/appeal") return json(res, 200, await submitAppeal(appeals, await readBody(), { flagged }));
+      if (req.method === "POST" && url.pathname === "/appeal") {
+        const body = await readBody();
+        return json(res, 200, await submitAppeal(appeals, body, { flagged, flaggedAt: flaggedAtFor(body.wallet) }));
+      }
       if (req.method === "POST" && url.pathname === "/appeal/ruling") return json(res, 200, await resolveAppeal(appeals, await readBody(), { mayors: await mayors() }));
+      if (req.method === "GET" && url.pathname === "/review") {
+        const report = loadReport(); // re-read so `review-cli apply` shows up without a restart
+        const round = reportRound(report);
+        return json(res, 200, {
+          round,
+          review: (report.review ?? []).map((r) => ({ address: r.address, score: r.score, reason: r.reason, signals: r.signals, decision: reviews.find(r.address, round) ?? null })),
+          decisions: reviews.all().filter((d) => d.round === round),
+        });
+      }
+      if (req.method === "POST" && url.pathname === "/review/decision") {
+        const report = loadReport();
+        return json(res, 200, await recordReviewDecision(reviews, await readBody(), { mayors: await mayors(), review: report.review ?? [], round: reportRound(report) }));
+      }
       json(res, 404, { error: "not found" });
     } catch (e) {
       json(res, e.status ?? 500, { error: e.message });
