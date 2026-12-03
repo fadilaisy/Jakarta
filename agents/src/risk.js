@@ -159,3 +159,38 @@ export function partitionByBand(candidates, scored) {
   }
   return out;
 }
+
+
+/**
+ * Lower a signal's weight when Mayors keep overturning flags that carried it.
+ * Never raises a weight; negative weights (longHistory) are never changed.
+ * @param {Record<string,number>} weights
+ * @param {{wallet:string, status:string}[]} appeals  appeal records (only status "overturned" counts)
+ * @param {{address:string, signals:{id:string}[]}[]} scored  the report's scored wallets
+ * @returns {{weights:Record<string,number>, changes:{id:string, from:number, to:number, overturnedWithSignal:number}[]}}
+ */
+export function adjustWeights(weights, appeals, scored, { minShare = 0.5, minOverturned = 2, step = 0.25, floor = 0 } = {}) {
+  const next = { ...weights };
+  const changes = [];
+  const byAddr = new Map((scored ?? []).map((s) => [s.address.toLowerCase(), s]));
+  const overturned = (appeals ?? []).filter((a) => a.status === "overturned");
+  if (!overturned.length) return { weights: next, changes };
+
+  const counts = new Map();
+  for (const a of overturned) {
+    const s = byAddr.get(String(a.wallet).toLowerCase());
+    if (!s) continue;
+    for (const id of new Set(s.signals.map((x) => x.id))) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+
+  for (const [id, n] of counts) {
+    const from = weights[id];
+    if (!(from > 0)) continue; // unknown or negative weights stay as they are
+    if (n < minOverturned || n / overturned.length < minShare) continue;
+    const to = Math.max(floor, Math.min(from, Math.round(from * (1 - step))));
+    if (to === from) continue;
+    next[id] = to;
+    changes.push({ id, from, to, overturnedWithSignal: n });
+  }
+  return { weights: next, changes };
+}

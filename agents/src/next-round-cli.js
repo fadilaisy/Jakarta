@@ -10,6 +10,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { EXPLORER, TUSD8, publicClient, requireChain } from "./config.js";
 import { getLogsChunked } from "./events.js";
 import { lookupAll, clusterByFunder, verdicts, tokenTransfersOut, explain } from "./scout.js";
+import { DEFAULT_WEIGHTS, adjustWeights } from "./risk.js";
 import { claimersOf, consolidationClusters, planNextRound } from "./rounds.js";
 
 const [prevFile, optinsFile, outFile = "out/next/scout-report.json"] = process.argv.slice(2);
@@ -44,6 +45,14 @@ const appealsFile = process.env.APPEALS_FILE ?? "out/appeals.json";
 const overturned = fs.existsSync(appealsFile)
   ? JSON.parse(fs.readFileSync(appealsFile, "utf8")).appeals.filter((a) => a.status === "overturned" && a.round === round).map((a) => a.wallet)
   : [];
+// Scout learns from appeals: lower weights of signals that keep producing overturned flags.
+const weightsFile = process.env.WEIGHTS_FILE ?? "out/scout-weights.json";
+const currentWeights = fs.existsSync(weightsFile) ? JSON.parse(fs.readFileSync(weightsFile, "utf8")) : { ...DEFAULT_WEIGHTS };
+const allAppeals = fs.existsSync(appealsFile) ? JSON.parse(fs.readFileSync(appealsFile, "utf8")).appeals : [];
+const learned = adjustWeights(currentWeights, allAppeals, prev.scored ?? []);
+fs.mkdirSync(path.dirname(weightsFile), { recursive: true });
+fs.writeFileSync(weightsFile, JSON.stringify(learned.weights, null, 2));
+
 const plan = planNextRound({ prev, claimed, consolidation, newSybil: v.sybil, newClean: v.clean.map((c) => c.address), amount, overturned });
 
 let summary = null;
@@ -59,7 +68,7 @@ const report = {
   generatedAt: new Date().toISOString(),
   clean: plan.list, // merkle-cli reads this
   sybil: plan.sybil,
-  beforeAfter: { before: plan.before, after: plan.after, newlyFlagged: plan.newlyFlagged, didNotClaim: plan.didNotClaim, reinstatedByAppeal: overturned },
+  beforeAfter: { before: plan.before, after: plan.after, newlyFlagged: plan.newlyFlagged, didNotClaim: plan.didNotClaim, reinstatedByAppeal: overturned, weightChanges: learned.changes },
   consolidation,
   summary,
 };
