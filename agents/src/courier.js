@@ -13,7 +13,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { aevum, transport, publicClient as makePublic, requireChain } from "./config.js";
 import { createCourier } from "./courier-core.js";
 import { vaultAbi } from "./vault.js";
-import { createAppealStore, submitAppeal, resolveAppeal, scoutStats } from "./appeals.js";
+import { createAppealStore, submitAppeal, resolveAppeal, scoutStats, APPEAL_WINDOW_SECONDS } from "./appeals.js";
 
 const claims = JSON.parse(fs.readFileSync(process.env.CLAIMS_FILE ?? "out/claims.json", "utf8"));
 const publicClient = makePublic();
@@ -25,6 +25,9 @@ const c = createCourier({ publicClient, walletClient, vault: process.env.VAULT, 
 const scout = fs.existsSync(process.env.SCOUT_REPORT ?? "out/scout-report.json")
   ? JSON.parse(fs.readFileSync(process.env.SCOUT_REPORT ?? "out/scout-report.json", "utf8"))
   : { sybil: [] };
+// Unix seconds when the flag list was published (publishedAt, else generatedAt)
+const flaggedAt = scout.publishedAt ?? (scout.generatedAt ? Math.floor(Date.parse(scout.generatedAt) / 1000) : undefined);
+const windowClosesAt = Number.isFinite(Number(flaggedAt)) && flaggedAt != null ? new Date((Number(flaggedAt) + APPEAL_WINDOW_SECONDS) * 1000).toISOString() : null;
 const flagged = new Map(scout.sybil.map((s) => [s.address.toLowerCase(), s.reason]));
 const appeals = createAppealStore(process.env.APPEALS_FILE ?? "out/appeals.json");
 const mayors = () => Promise.all([0, 1, 2].map((i) => publicClient.readContract({ address: process.env.VAULT, abi: vaultAbi, functionName: "mayors", args: [BigInt(i)] })));
@@ -70,10 +73,10 @@ http
       if (req.method === "GET" && url.pathname.startsWith("/scout/")) {
         const a = url.pathname.split("/")[2].toLowerCase();
         const round = await currentRound();
-        return json(res, 200, { round, flagged: flagged.has(a), reason: flagged.get(a) ?? null, appeal: appeals.find(a, round) ?? null });
+        return json(res, 200, { round, flagged: flagged.has(a), reason: flagged.get(a) ?? null, appeal: appeals.find(a, round) ?? null, appealWindowClosesAt: windowClosesAt });
       }
       if (req.method === "GET" && url.pathname === "/appeals") return json(res, 200, appeals.all());
-      if (req.method === "POST" && url.pathname === "/appeal") return json(res, 200, await submitAppeal(appeals, await readBody(), { flagged }));
+      if (req.method === "POST" && url.pathname === "/appeal") return json(res, 200, await submitAppeal(appeals, await readBody(), { flagged, flaggedAt }));
       if (req.method === "POST" && url.pathname === "/appeal/ruling") return json(res, 200, await resolveAppeal(appeals, await readBody(), { mayors: await mayors() }));
       json(res, 404, { error: "not found" });
     } catch (e) {
