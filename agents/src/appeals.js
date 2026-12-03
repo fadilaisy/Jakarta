@@ -4,6 +4,8 @@ import fs from "node:fs";
 import { getAddress, verifyTypedData } from "viem";
 
 const domain = { name: "DropCity Scout", version: "1", chainId: 44005 };
+/** EIP-712 domain shared by appeals, rulings and review decisions. */
+export const scoutDomain = domain;
 export const appealTypes = {
   Appeal: [
     { name: "wallet", type: "address" },
