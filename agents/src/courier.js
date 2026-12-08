@@ -8,15 +8,18 @@
 //   GET  /appeals         -> all appeals (public record)
 //   GET  /review          -> wallets in Scout's review band, each with its Mayor decision (or null)
 //   POST /review/decision -> one Mayor's signed approve/reject for a review-band wallet
+//   GET  /city            -> city screen snapshot: wallets (claimed / flagged / citizen), Courier cap, agent feed
+//                            Env VAULT_FROM_BLOCK: vault deploy block, so the feed does not scan the whole chain.
 import http from "node:http";
 import fs from "node:fs";
 import { createWalletClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { aevum, transport, publicClient as makePublic, requireChain } from "./config.js";
+import { aevum, transport, publicClient as makePublic, requireChain, EXPLORER } from "./config.js";
 import { createCourier } from "./courier-core.js";
 import { vaultAbi } from "./vault.js";
 import { createAppealStore, submitAppeal, resolveAppeal, scoutStats, APPEAL_WINDOW_SECONDS } from "./appeals.js";
 import { createReviewStore, recordReviewDecision, reportRound, reviewFilePath } from "./review.js";
+import { buildSnapshot, createCityFeed } from "./city.js";
 
 const claims = JSON.parse(fs.readFileSync(process.env.CLAIMS_FILE ?? "out/claims.json", "utf8"));
 const publicClient = makePublic();
@@ -43,6 +46,7 @@ const appeals = createAppealStore(process.env.APPEALS_FILE ?? "out/appeals.json"
 const reviews = createReviewStore(reviewFilePath());
 const mayors = () => Promise.all([0, 1, 2].map((i) => publicClient.readContract({ address: process.env.VAULT, abi: vaultAbi, functionName: "mayors", args: [BigInt(i)] })));
 const currentRound = async () => Number((await c.state()).round);
+const cityFeed = createCityFeed({ publicClient, vault: process.env.VAULT, fromBlock: BigInt(process.env.VAULT_FROM_BLOCK ?? 0) });
 
 // Per-IP rate limit: writes (relay, appeal) 10 / minute, reads 120 / minute.
 const hits = new Map();
@@ -85,6 +89,13 @@ http
         const a = url.pathname.split("/")[2].toLowerCase();
         const round = await currentRound();
         return json(res, 200, { round, flagged: flagged.has(a), reason: flagged.get(a) ?? null, appeal: appeals.find(a, round) ?? null, appealWindowClosesAt: windowClosesAtFor(a) });
+      }
+      if (req.method === "GET" && url.pathname === "/city") {
+        await cityFeed.refresh();
+        return json(res, 200, buildSnapshot({
+          events: cityFeed.events(), claims, scout: loadReport(), state: await c.state(), courier: c.courier,
+          vault: process.env.VAULT, explorer: EXPLORER, head: cityFeed.head(),
+        }));
       }
       if (req.method === "GET" && url.pathname === "/appeals") return json(res, 200, appeals.all());
       if (req.method === "POST" && url.pathname === "/appeal") {
