@@ -85,7 +85,7 @@ export function layoutWallets(wallets, slots) {
   return { byTower, slotOf };
 }
 
-export default function CityCanvas({ city, me, selected, guided, onSelect, onLayout }) {
+export default function CityCanvas({ city, me, selected, guided, demoDelivery, onSelect, onLayout }) {
   const host = useRef(null);
   const model = useRef(null);
   const seen = useRef(null);
@@ -229,8 +229,17 @@ export default function CityCanvas({ city, me, selected, guided, onSelect, onLay
     });
   }, [ready, selected]);
 
+  const demoPath = demoDelivery && house
+    ? `M190 332 Q310 386 467 309 Q415 255 ${house.x} ${house.y}`
+    : null;
   return <>
     <div className="city-art" ref={host} data-ready={ready} />
-    {guided && house && <span className="house-marker" data-testid="house-marker" style={{ "--house-x": `${house.x / 976 * 100}%`, "--house-y": `${house.y / 560 * 100}%` }}>Example house</span>}
+    {demoPath && <svg className="demo-delivery" viewBox="0 0 976 560" aria-hidden="true">
+      <path className="demo-delivery-path" d={demoPath} fill="none" />
+      <circle className="demo-delivery-runner" r="7">
+        <animateMotion dur="0.9s" path={demoPath} fill="freeze" />
+      </circle>
+    </svg>}
+    {guided && house && <span className="house-marker" data-testid="house-marker" style={{ "--house-x": `${house.x / 976 * 100}%`, "--house-y": `${house.y / 560 * 100}%` }}>Demo payout · Recipient</span>}
   </>;
 }

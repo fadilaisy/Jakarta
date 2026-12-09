@@ -18,6 +18,13 @@ const STATUS = {
   review: { glyph: "?", label: "Mayor review", tone: "neutral" },
   "off-list": { glyph: "⌂", label: "Not on this round's list", tone: "neutral" },
 };
+const MISSION = [
+  { title: "Run a sample airdrop", copy: "Your goal: send 0.1 tUSD8 to one eligible wallet without asking them to pay gas.", action: "Fund the vault" },
+  { title: "Vault funded", copy: "The Factory puts 0.1 tUSD8 in the vault. Nothing has been paid out yet.", action: "Approve the round" },
+  { title: "Round approved", copy: "Two of three Mayors approved the recipient list. The Courier can now deliver the payout and cover the gas.", action: "Send the demo payout" },
+  { title: "Sample payout delivered", copy: "The Courier delivered 0.1 tUSD8 to the marked wallet in this simulation. No real tokens were sent." },
+];
+const markerPosition = (x, y) => ({ "--house-x": `${x / 976 * 100}%`, "--house-y": `${y / 560 * 100}%` });
 const hhmm = (t) => (t ? new Date(t * 1000).toLocaleTimeString("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }) : null);
 
 function Stat({ label, value, detail, tone }) {
@@ -54,11 +61,14 @@ function CityScreen({ sample }) {
   const [err, setErr] = useState("");
   const [walletError, setWalletError] = useState("");
   const towerPanel = useRef(null);
+  const mapPanel = useRef(null);
+  const resultHeading = useRef(null);
   const focusTower = useRef(false);
   const towerTrigger = useRef(null);
   const [me, setMe] = useState(null);
   const [selected, setSelected] = useState(null);
   const [guide, setGuide] = useState(false);
+  const [missionStep, setMissionStep] = useState(0);
   const [towers, setTowers] = useState({ byTower: new Map(), names: [] });
 
   // Poll the Courier's /city snapshot (HTTP only; Aevum has no WebSocket RPC).
@@ -108,6 +118,10 @@ function CityScreen({ sample }) {
     }
   }, [selected]);
 
+  useEffect(() => {
+    if (missionStep) resultHeading.current?.focus({ preventScroll: true });
+  }, [missionStep]);
+
   if (!city) {
     return (
       <>
@@ -129,10 +143,17 @@ function CityScreen({ sample }) {
   const funded = BigInt(t.refilled || 0) > 0n ? t.refilled : t.roundTotal ?? "0";
   const example = sample ? city.wallets.find((w) => w.status === "waiting") : null;
   const exampleTower = [...towers.byTower].find(([, wallets]) => wallets.some((w) => w.address === example?.address))?.[0];
-  function showExample(event) {
-    if (exampleTower == null) return;
-    onSelect(exampleTower, event.currentTarget);
+  function advanceMission() {
+    focusTower.current = false;
+    setSelected(null);
+    setGuide(missionStep < 3);
+    setMissionStep((step) => (step + 1) % MISSION.length);
+  }
+  function locateExample() {
+    focusTower.current = false;
+    setSelected(null);
     setGuide(true);
+    mapPanel.current?.focus();
   }
   function closeTower() {
     onSelect(null);
@@ -143,7 +164,11 @@ function CityScreen({ sample }) {
     ? [example, ...towerWallets.filter((wallet) => wallet.address !== example.address)]
     : towerWallets;
 
-  const guided = Boolean(guide && example && selected === exampleTower);
+  const activeStage = guide ? missionStep : 0;
+  const mission = MISSION[missionStep];
+  const mayorTower = towers.names.indexOf("Central Civic");
+  const guided = activeStage === 3 && exampleTower != null;
+  const mapSelection = guided ? exampleTower : activeStage === 2 && mayorTower >= 0 ? mayorTower : selected;
 
   return (
     <>
@@ -157,12 +182,21 @@ function CityScreen({ sample }) {
       <main className="city-layout">
         <div className="city-status">
           {walletError && <p className="error" role="alert">{walletError}</p>}
-          {example && <section className="ccard example-claimer" aria-labelledby="example-status">
-            <p className="text">Example claimer</p>
-            <h1 className="h2" id="example-status">Ready to claim</h1>
-            <p className="claim-amount">{fmt(example.amount)} <span>tUSD8</span></p>
-            <p className="text">In a live round, the Courier pays the gas.</p>
-            <button className="btn primary" onClick={showExample} disabled={exampleTower == null}>Show their house</button>
+          {example && <section className="ccard example-claimer" aria-labelledby="example-status" data-testid="example-payout">
+            <p className="text">Builder demo · Simulation</p>
+            <h1 className={missionStep ? "h2 payout-result" : "h2"} id="example-status" ref={resultHeading} tabIndex={-1}>{mission.title}</h1>
+            <p className="text">{mission.copy}</p>
+            <ol className="mission-progress" aria-label="Demo milestones">
+              {["Fund", "Approve", "Deliver"].map((label, index) => (
+                <li key={label} data-done={index < missionStep} aria-current={index === missionStep ? "step" : undefined}>
+                  <span aria-hidden="true">{index < missionStep ? "✓" : index + 1}</span> {label}
+                </li>
+              ))}
+            </ol>
+            <button className={`btn ${missionStep < 3 ? "primary" : "secondary"}`} onClick={advanceMission}>{mission.action ?? "Replay mission"}</button>
+            {missionStep === 3 && exampleTower != null && (
+              <button className="btn secondary" onClick={locateExample}>Find recipient on the map</button>
+            )}
           </section>}
           {!sample && <section className="ccard" aria-label="Your house" data-testid="your-house">
             <h1 className="h2">{me ? `Your house · ${short(me)}` : "Your house"}</h1>
@@ -197,8 +231,10 @@ function CityScreen({ sample }) {
         </div>
         <div className="city-main">
           <div className="city" data-testid="city">
-            <div className="city-map" data-guided={guided} data-sample={sample}>
-              <CityCanvas city={city} guided={guided} me={sample ? example?.address : me} selected={selected} onSelect={onSelect} onLayout={onLayout} />
+            <div className="city-map" ref={mapPanel} tabIndex={-1} role="region" aria-label="City map" data-guided={guided} data-stage={activeStage} data-sample={sample}>
+              <CityCanvas city={city} guided={guided} demoDelivery={guided} me={sample ? example?.address : me} selected={mapSelection} onSelect={onSelect} onLayout={onLayout} />
+              {activeStage === 1 && <span className="house-marker" style={markerPosition(150, 256)} data-testid="mission-map-marker">Factory · Funded</span>}
+              {activeStage === 2 && <span className="house-marker" style={markerPosition(483, 109)} data-testid="mission-map-marker">Mayor Hall · Approved</span>}
               <span className="city-round ctag" data-testid="round-tag">Round {city.round} · {sample ? "Sample" : city.paused ? "Paused" : "Live"}</span>
             </div>
             <ul className="legend" aria-label="Map legend">
@@ -213,7 +249,7 @@ function CityScreen({ sample }) {
           <label className="city-picker">
             <span>Browse towers</span>
             <select
-              value={selected ?? ""}
+              value={mapSelection ?? ""}
               disabled={!towers.names.length}
               onChange={(event) => {
                 const { value } = event.currentTarget;
@@ -226,7 +262,7 @@ function CityScreen({ sample }) {
           </label>
         </div>
         {selected != null && (
-          <section className="ccard city-tower" aria-labelledby="tower-title" aria-describedby={guided ? "guide-result" : undefined} data-testid="tower-panel" ref={towerPanel} tabIndex={-1} onKeyDown={(event) => {
+          <section className="ccard city-tower" aria-labelledby="tower-title" data-testid="tower-panel" ref={towerPanel} tabIndex={-1} onKeyDown={(event) => {
               if (event.key === "Escape") {
                 event.preventDefault();
                 closeTower();
@@ -240,19 +276,7 @@ function CityScreen({ sample }) {
                 </svg>
               </button>
             </h2>
-            {guided && <div className="guide-result" id="guide-result" data-testid="guide-result">
-              <p className="text">Example claimer</p>
-              <p className="guide-stamp">Eligible · Not claimed</p>
-              <p className="text">This house can claim {fmt(example.amount)} tUSD8 in the sample round. No tokens moved.</p>
-            </div>}
-            {guided ? (
-              <details className="tower-other">
-                <summary>Other wallets in this tower</summary>
-                {selWallets.length > 1
-                  ? <ul className="wlist">{selWallets.slice(1).map((w) => <WalletLine key={w.address} w={w} sample={sample} />)}</ul>
-                  : <p className="text">No other wallets in this tower.</p>}
-              </details>
-            ) : selWallets.length === 0 ? (
+            {selWallets.length === 0 ? (
               <p className="text">No wallets live here this round.</p>
             ) : (
               <ul className="wlist">{selWallets.map((w) => <WalletLine key={w.address} w={w} sample={sample} example={w.address === example?.address} />)}</ul>
@@ -261,6 +285,7 @@ function CityScreen({ sample }) {
         )}
 
         <section className="city-extra" aria-label="Round details">
+          {sample && <h2 className="h2 round-details-title">Sample round totals</h2>}
           <div className="stats">
             <Stat label={`WALLETS IN ROUND ${city.round}`} value={t.wallets} detail={`${t.citizens} are citizens ★`} />
             <Stat label="FLAGGED BY SCOUT" value={t.flagged} detail={t.review ? `no route ✕ · ${t.review} in review` : "no route ✕"} tone="sybil" />
