@@ -99,7 +99,7 @@ export default function CityCanvas({ city, me, selected, onSelect, onLayout }) {
       if (stop || !host.current) return;
       host.current.innerHTML = text;
       const svg = host.current.querySelector("svg");
-      svg.setAttribute("role", "img");
+      svg.setAttribute("role", "group");
       svg.setAttribute("aria-label", "Drop City: one tower window per wallet");
       const { towers, slots } = parseArt(svg);
       const fx = el("g", { id: "fx" }, svg);

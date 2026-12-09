@@ -2,7 +2,7 @@
 // City screen, built from Figma page "6 · City screen" (frame 38:190) on the Foundation tokens.
 // Data: GET /city on the Courier (vault events + claim list + Scout report), polled every 4 s.
 // /city?sample=1 shows a sample town with a visible "Sample data" banner, for rehearsal without a chain.
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import TopBar from "../../components/TopBar";
 import CityCanvas from "../../components/CityCanvas";
@@ -34,26 +34,27 @@ function Tag({ tone = "neutral", children, testid }) {
   return <span className="ctag" data-tone={tone} data-testid={testid}>{children}</span>;
 }
 
-function WalletLine({ w, explorer }) {
+function WalletLine({ w, sample, example }) {
   const s = STATUS[w.status];
   return (
     <li className="wline" data-status={w.status}>
       <div className="wline-head">
-        <a href={addressUrl(w.address)} target="_blank" rel="noreferrer" className="mono">{short(w.address)}</a>
+        {sample ? <span className="mono">{example ? "Example claimer" : short(w.address)}</span> : <a href={addressUrl(w.address)} target="_blank" rel="noreferrer" className="mono">{short(w.address)}</a>}
         <Tag tone={s.tone}>{s.glyph} {s.label}</Tag>
         {w.citizen && <Tag tone="citizen">★ Citizen</Tag>}
       </div>
       {w.reason && w.status !== "claimed" && <p className="wline-reason" data-testid="scout-reason">{w.reason}</p>}
-      {w.claimTx && <a className="wline-tx" href={txUrl(w.claimTx)} target="_blank" rel="noreferrer">tx {short(w.claimTx)} ↗</a>}
+      {w.claimTx && (sample ? <span className="wline-tx">tx {short(w.claimTx)} (sample)</span> : <a className="wline-tx" href={txUrl(w.claimTx)} target="_blank" rel="noreferrer">tx {short(w.claimTx)} ↗</a>)}
     </li>
   );
 }
 
-function CityScreen() {
-  const params = useSearchParams();
-  const sample = params.get("sample") === "1";
+function CityScreen({ sample }) {
   const [city, setCity] = useState(sample ? sampleCity() : null);
   const [err, setErr] = useState("");
+  const [walletError, setWalletError] = useState("");
+  const towerPanel = useRef(null);
+  const focusTower = useRef(false);
   const [me, setMe] = useState(null);
   const [selected, setSelected] = useState(null);
   const [towers, setTowers] = useState({ byTower: new Map(), names: [] });
@@ -76,26 +77,35 @@ function CityScreen() {
   }, [sample]);
 
   const refresh = useCallback(async () => {
-    if (!hasWallet()) return;
+    if (sample || !hasWallet()) return;
     const [a] = await window.ethereum.request({ method: "eth_accounts" });
     setMe(a ?? null);
-  }, []);
-  useEffect(() => { refresh(); return onWalletChange(refresh); }, [refresh]);
+  }, [sample]);
+  useEffect(() => { if (!sample) { refresh(); return onWalletChange(refresh); } }, [refresh, sample]);
   const onConnect = async () => {
-    if (!hasWallet()) return setErr("No wallet found. Install MetaMask or another EVM wallet.");
-    try { setMe((await connect()).address); } catch (e) { setErr(e.shortMessage ?? e.message); }
+    setWalletError("");
+    if (!hasWallet()) return setWalletError("No wallet found. Open Drop City in an EVM wallet browser to connect.");
+    try { setMe((await connect()).address); } catch (e) { setWalletError(e.shortMessage ?? e.message); }
   };
 
   const onSelect = useCallback((ti) => setSelected(ti), []);
   const onLayout = useCallback((byTower, names) => setTowers({ byTower, names }), []);
   const mine = useMemo(() => me && city?.wallets.find((w) => w.address === me.toLowerCase()), [me, city]);
 
+  useEffect(() => {
+    if (selected != null && focusTower.current) {
+      towerPanel.current?.focus();
+      focusTower.current = false;
+    }
+  }, [selected]);
+
   if (!city) {
     return (
       <>
-        <TopBar active="City" address={me} onConnect={onConnect} />
+        <TopBar active="City" address={me} onConnect={onConnect} sample={sample} />
         <main className="body">
-          <p className="text" role="status">{err ? `Can't reach the Courier: ${err}` : "Loading the city…"}</p>
+          <p className="text" role="status">{err ? "The live city is unavailable. You can explore the demo without a wallet." : "Loading the city…"}</p>
+          {walletError && <p className="error" role="alert">{walletError}</p>}
           {err && <a className="btn secondary" style={{ alignSelf: "flex-start" }} href="/city?sample=1">Open the sample town</a>}
         </main>
       </>
@@ -108,29 +118,35 @@ function CityScreen() {
   const scoutLine = city.wallets.find((w) => w.status === "flagged");
   // Funded = Funded events (EIP-3009 fund); a vault minted to directly (local chain) falls back to the live round's total.
   const funded = BigInt(t.refilled || 0) > 0n ? t.refilled : t.roundTotal ?? "0";
+  const example = sample ? city.wallets.find((w) => w.status === "waiting") : null;
+  const exampleTower = [...towers.byTower].find(([, wallets]) => wallets.some((w) => w.address === example?.address))?.[0];
+  function showExample() {
+    if (exampleTower == null) return;
+    if (selected === exampleTower) towerPanel.current?.focus();
+    else { focusTower.current = true; setSelected(exampleTower); }
+  }
   const selWallets = selected != null ? towers.byTower.get(selected) ?? [] : [];
 
   return (
     <>
-      <TopBar active="City" address={me} onConnect={onConnect} />
+      <TopBar active="City" address={me} onConnect={onConnect} sample={sample} />
       {city.sample && (
         <div className="banner" role="note" data-testid="sample-banner">
-          Sample data: made-up wallets and tx hashes for rehearsal. Nothing here is on chain.
+          Sample data · Simulation only. No wallet or on-chain transactions.
         </div>
       )}
-      {err && !city.sample && <div className="banner warn" role="alert">Courier unreachable, showing the last snapshot: {err}</div>}
+      {err && !city.sample && <div className="banner warn" role="alert">Courier is unavailable. Showing the last city snapshot.</div>}
       <main className="city-layout">
         <div className="city-main">
-          <div className="stats">
-            <Stat label={`WALLETS IN ROUND ${city.round}`} value={t.wallets} detail={`${t.citizens} are citizens ★`} />
-            <Stat label="FLAGGED BY SCOUT" value={t.flagged} detail={t.review ? `no route ✕ · ${t.review} in review` : "no route ✕"} tone="sybil" />
-            <Stat label="CLAIMED" value={`${t.claimed} / ${t.eligible}`} detail="lit windows ▮" tone="lit" />
-            <Stat label="DELIVERED" value={`${fmt(t.delivered)} tUSD8`} detail="by Courier →" tone="route" />
-            <Tag tone="citizen" testid="round-tag">★ Round {city.round} · {city.paused ? "paused" : "live"}</Tag>
-          </div>
-
+          {walletError && <p className="error" role="alert">{walletError}</p>}
+          {example && <section className="ccard example-claimer" aria-labelledby="example-status">
+            <p className="hint">Example claimer</p>
+            <h1 className="h1" id="example-status">Ready to claim</h1>
+            <p className="text">{fmt(example.amount)} tUSD8 is available in this example. In a live round, the Courier pays the gas.</p>
+            <button className="btn primary" onClick={showExample} disabled={exampleTower == null}>Show their house</button>
+          </section>}
           <div className="city" data-testid="city">
-            <CityCanvas city={city} me={me} selected={selected} onSelect={onSelect} onLayout={onLayout} />
+            <CityCanvas city={city} me={sample ? example?.address : me} selected={selected} onSelect={onSelect} onLayout={onLayout} />
             <span className="pin" style={{ left: "2.5%", top: "21%" }} data-tone="route"><i />Factory · {fmt(funded)} tUSD8 funded</span>
             <span className="pin" style={{ left: "36.9%", top: "41.4%" }} data-tone={city.round > 0 ? "success" : "neutral"}><i />Mayor hall · {city.round > 0 ? "2 of 3 · gate open" : "waiting for 2 of 3"}</span>
             {t.flagged > 0 && <span className="pin" style={{ left: "61.5%", top: "16.4%" }} data-tone="sybil"><i />Scout · {t.flagged} flagged ✕</span>}
@@ -143,11 +159,11 @@ function CityScreen() {
               <span><i style={{ background: "var(--sybil)" }} />✕ Sybil = no route</span>
             </div>
           </div>
-          <p className="hint">Click a tower to see its wallets and, for flagged ones, Scout&apos;s reason. Live from vault events every {POLL_MS / 1000} s.</p>
+          <p className="hint">Click a tower to see its wallets and, for flagged ones, Scout&apos;s reason. {!sample && <> Updates from vault events every {POLL_MS / 1000} s.</>}</p>
         </div>
 
         <aside className="city-side">
-          <section className="ccard" aria-label="Your house" data-testid="your-house">
+          {!sample && <section className="ccard" aria-label="Your house" data-testid="your-house">
             <h2 className="h2">{me ? `Your house · ${short(me)}` : "Your house"}</h2>
             {!me ? (
               <>
@@ -175,10 +191,10 @@ function CityScreen() {
                 {mine.claimTx && <a className="wline-tx" href={txUrl(mine.claimTx)} target="_blank" rel="noreferrer">tx {short(mine.claimTx)} ↗</a>}
               </>
             )}
-          </section>
+          </section>}
 
           {selected != null && (
-            <section className="ccard" aria-label="Tower" data-testid="tower-panel">
+            <section className="ccard" aria-label="Tower" data-testid="tower-panel" ref={towerPanel} tabIndex={-1}>
               <h2 className="h2 row">
                 {towers.names[selected]} tower
                 <button className="x" onClick={() => setSelected(null)} aria-label="Close">✕</button>
@@ -186,15 +202,25 @@ function CityScreen() {
               {selWallets.length === 0 ? (
                 <p className="text">No wallets live here this round.</p>
               ) : (
-                <ul className="wlist">{selWallets.map((w) => <WalletLine key={w.address} w={w} explorer={city.explorer} />)}</ul>
+                <ul className="wlist">{selWallets.map((w) => <WalletLine key={w.address} w={w} sample={sample} example={w.address === example?.address} />)}</ul>
               )}
             </section>
           )}
 
+        </aside>
+        <section className="city-extra" aria-label="Round details">
+          <div className="stats">
+            <Stat label={`WALLETS IN ROUND ${city.round}`} value={t.wallets} detail={`${t.citizens} are citizens ★`} />
+            <Stat label="FLAGGED BY SCOUT" value={t.flagged} detail={t.review ? `no route ✕ · ${t.review} in review` : "no route ✕"} tone="sybil" />
+            <Stat label="CLAIMED" value={`${t.claimed} / ${t.eligible}`} detail="lit windows ▮" tone="lit" />
+            <Stat label="DELIVERED" value={`${fmt(t.delivered)} tUSD8`} detail="by Courier →" tone="route" />
+            <Tag tone="citizen" testid="round-tag">★ Round {city.round} · {sample ? "sample" : city.paused ? "paused" : "live"}</Tag>
+          </div>
+
           <section className="ccard" aria-label="Courier role" data-testid="courier-role">
             <h2 className="h2 row">Courier role {city.courier.revoked && <Tag tone="sybil">✕ Revoked</Tag>}</h2>
             <div className="meter-head"><span>Spend cap used</span><b>{fmt(spent)} / {fmt(cap)} tUSD8</b></div>
-            <div className="meter" role="meter" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><b style={{ width: `${Math.min(100, pct)}%` }} /></div>
+            <div className="meter" role="meter" aria-label="Courier spend cap used" aria-valuenow={Math.min(100, pct)} aria-valuemin={0} aria-valuemax={100}><b style={{ width: `${Math.min(100, pct)}%` }} /></div>
             <p className="hint">
               Max {fmt(city.courier.perClaimCap)} per claim{city.courier.expiry ? ` · expires ${wib(city.courier.expiry)}` : ""} · any Mayor can revoke
             </p>
@@ -218,7 +244,7 @@ function CityScreen() {
                   <li key={`${e.tx}-${e.kind}-${e.block}`}>
                     <span className="av" style={{ "--c": AGENT_COLOR[d.agent] }}>{d.agent[0]}</span>
                     <div>
-                      <p className="msg">{d.text}</p>
+                      <p className="msg">{sample ? d.text.replace("list is live", "opened in this simulation") : d.text}</p>
                       <p className="meta">
                         {d.agent}{hhmm(e.time) ? ` · ${hhmm(e.time)}` : ""} ·{" "}
                         {city.sample ? <span>tx {short(e.tx)} (sample)</span> : <a href={txUrl(e.tx)} target="_blank" rel="noreferrer">tx {short(e.tx)} ↗</a>}
@@ -230,7 +256,7 @@ function CityScreen() {
               {city.feed.length === 0 && !scoutLine && <li className="text">No vault events yet.</li>}
             </ul>
           </section>
-        </aside>
+        </section>
       </main>
       <footer className="foot">
         Only tUSD8 on QDay Aevum testnet (chain 44005). Citizen ★ is list status for the next round, not a token.
@@ -240,10 +266,15 @@ function CityScreen() {
   );
 }
 
+function CityRoute() {
+  const sample = useSearchParams().get("sample") === "1";
+  return <CityScreen key={sample ? "sample" : "live"} sample={sample} />;
+}
+
 export default function CityPage() {
   return (
     <Suspense fallback={null}>
-      <CityScreen />
+      <CityRoute />
     </Suspense>
   );
 }

@@ -149,3 +149,60 @@ button { font: inherit; }
 .wline-reason { margin: 0; font-size: 12px; color: var(--ink-3); border-left: 2px solid var(--sybil); padding-left: 8px; }
 .foot { padding: 0 32px 24px; font-size: 12px; color: var(--ink-6); }
 .foot a { color: var(--route); }
+
+.main-nav { display: flex; align-items: center; gap: 20px; }
+.example-claimer .btn { align-self: flex-start; }
+.city-extra { grid-column: 1 / -1; display: grid; gap: 16px; }
+.city-extra .stats { grid-column: 1 / -1; }
+@media (min-width: 900px) { .city-extra { grid-template-columns: minmax(240px, 380px) minmax(0, 1fr); } }
+@media (max-width: 540px) {
+  .topbar { min-height: 64px; height: auto; flex-wrap: wrap; overflow: visible; }
+  .topbar .spacer { display: none; }
+  .main-nav { gap: 12px; }
+}
+.claim-flow { max-width: 720px; margin-inline: auto; }
+.claim-flow .card > .btn, .claim-flow > .btn { align-self: flex-start; }
+.claim-flow summary { cursor: pointer; min-height: 32px; }
+
+/* Interaction finish: visible focus, steady numbers, and larger targets without larger icons. */
+.btn, .wallet, .x { min-block-size: 44px; }
+.btn { align-items: center; }
+.x {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 44px;
+  border-radius: var(--radius-btn);
+  line-height: 1;
+}
+.claim-flow summary { min-block-size: 44px; padding-block: 10px; }
+.stat-value, .meter-head b { font-variant-numeric: tabular-nums; }
+
+:where(.btn, .wallet, .x, .brand, .nav, .claim-flow summary):focus-visible {
+  outline: 2px solid var(--route);
+  outline-offset: 3px;
+}
+.city [data-tower]:focus-visible {
+  outline: 2px solid var(--route);
+  outline-offset: 2px;
+  filter: brightness(1.3);
+}
+.city [data-tower].sel:focus-visible { filter: brightness(1.45) saturate(1.2); }
+[data-testid="tower-panel"]:focus {
+  outline: 2px solid var(--route);
+  outline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .btn.primary:not(:disabled):hover { filter: brightness(1.08); }
+  .btn.secondary:not(:disabled):hover, .wallet:hover, .x:hover { background: var(--tag-light); color: var(--ink); }
+  .nav:hover { color: var(--ink); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .wallet, .x { transition: transform 150ms cubic-bezier(.23, 1, .32, 1); }
+  :is(.btn, .wallet, .x):not(:disabled):not(:focus-visible):active { transform: scale(.98); }
+  .meter b { transition-duration: 180ms; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .city .win, .meter b { transition: none; }
+}

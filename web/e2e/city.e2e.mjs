@@ -109,7 +109,14 @@ try {
   await p.goto(`${BASE}/city?sample=1`);
   ok(await p.locator('[data-testid="sample-banner"]').isVisible(), "sample town shows the Sample data banner");
   await p.locator(".city-art svg").waitFor();
-  await p.waitForTimeout(500);
+  await p.getByRole("button", { name: "Show their house" }).click();
+  const demoTower = p.getByTestId("tower-panel");
+  await demoTower.getByText("Example claimer").waitFor();
+  ok(await demoTower.getByRole("link").count() === 0, "sample tower IDs never open the explorer");
+  ok(await p.getByRole("link", { name: "Claim", exact: true }).count() === 0, "sample demo offers no live claim link");
+  ok(await p.getByRole("button", { name: "Connect wallet" }).count() === 0, "sample demo offers no live wallet control");
+  await p.getByRole("link", { name: "City", exact: true }).click();
+  ok(new URL(p.url()).searchParams.get("sample") === "1", "City navigation preserves sample mode");
   await p.screenshot({ path: `${SHOTS}/city-3-sample.png` });
   await ctx.close();
 } finally {
