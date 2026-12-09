@@ -116,6 +116,23 @@ button { font: inherit; }
 
 .city { border-radius: var(--radius-card); overflow: hidden; border: 1px solid #34304e; background: #17152c; }
 .city-map { position: relative; aspect-ratio: 976 / 560; }
+.city-map #fx { pointer-events: none; }
+.city-picker { display: none; }
+@media (max-width: 850px), (pointer: coarse) {
+  .city-picker { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+  .city-picker select {
+    min-height: 44px;
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-btn);
+    background: var(--surface);
+    color: var(--ink);
+    color-scheme: dark;
+    font: 400 16px var(--font-body);
+  }
+  .city-picker select:disabled { opacity: .65; }
+}
 .city-round { position: absolute; top: 16px; left: 16px; pointer-events: none; background: var(--deep); }
 .city-art, .city-art svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .city [data-tower] { cursor: pointer; }
@@ -155,7 +172,8 @@ button { font: inherit; }
 
 .main-nav { display: flex; align-items: center; gap: 20px; }
 .example-claimer { border-color: var(--line-strong); }
-.city-status .text { line-height: 1.5; }
+.city-status .text, .city-map-hint, .city-tower .wline-reason { line-height: 1.5; text-wrap: pretty; }
+.city-status .h2, #tower-title { text-wrap: balance; }
 .claim-amount { margin: 0; font: 700 32px/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
 .claim-amount span { font: 600 13px var(--font-body); color: var(--ink-3); }
 .city-extra { grid-area: extra; display: grid; gap: 16px; min-width: 0; }
@@ -171,7 +189,7 @@ button { font: inherit; }
 .claim-flow summary { cursor: pointer; min-height: 32px; }
 
 /* Interaction finish: visible focus, steady numbers, and larger targets without larger icons. */
-.btn, .wallet, .x { min-block-size: 44px; }
+.btn, .wallet, .x { min-block-size: 44px; touch-action: manipulation; }
 .btn { align-items: center; }
 .x {
   display: inline-grid;
@@ -184,7 +202,7 @@ button { font: inherit; }
 .claim-flow summary { min-block-size: 44px; padding-block: 10px; }
 .stat-value, .meter-head b { font-variant-numeric: tabular-nums; }
 
-:where(.btn, .wallet, .x, .brand, .nav, .claim-flow summary):focus-visible {
+:where(.btn, .wallet, .x, .brand, .nav, .city-picker select, .claim-flow summary):focus-visible {
   outline: 2px solid var(--route);
   outline-offset: 3px;
 }
@@ -206,7 +224,7 @@ button { font: inherit; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .btn, .wallet, .x { transition: transform 150ms cubic-bezier(.23, 1, .32, 1); }
-  :is(.btn, .wallet, .x):not(:disabled):not(:focus-visible):active { transform: scale(.98); }
+  :is(.btn, .wallet, .x):not(:disabled):not(:focus-visible):active { transform: scale(.96); }
   .meter b { transition-duration: 180ms; }
 }
 @media (prefers-reduced-motion: reduce) {

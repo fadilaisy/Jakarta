@@ -89,11 +89,11 @@ function CityScreen({ sample }) {
     try { setMe((await connect()).address); } catch (e) { setWalletError(e.shortMessage ?? e.message); }
   };
 
-  const onSelect = useCallback((ti, trigger) => {
+  const onSelect = useCallback((ti, trigger, moveFocus = true) => {
     if (ti == null) { focusTower.current = false; return setSelected(null); }
     towerTrigger.current = trigger;
-    if (towerPanel.current) towerPanel.current.focus();
-    else focusTower.current = true;
+    if (moveFocus && towerPanel.current) towerPanel.current.focus();
+    else focusTower.current = moveFocus;
     setSelected(ti);
   }, []);
   const onLayout = useCallback((byTower, names) => setTowers({ byTower, names }), []);
@@ -203,13 +203,36 @@ function CityScreen({ sample }) {
               <li><span className="legend-flagged" aria-hidden="true">✕</span> Flagged by Scout</li>
             </ul>
           </div>
-          <p className="text">Select a tower to see its wallets and their statuses. {!sample && <>Updates every {POLL_MS / 1000} s.</>}</p>
+          <p className="text city-map-hint">Select a tower to see its wallets and their statuses. {!sample && <>Updates every {POLL_MS / 1000} s.</>}</p>
+          <label className="city-picker">
+            <span>Browse towers</span>
+            <select
+              value={selected ?? ""}
+              disabled={!towers.names.length}
+              onChange={(event) => {
+                const { value } = event.currentTarget;
+                onSelect(value === "" ? null : Number(value), event.currentTarget, false);
+              }}
+            >
+              <option value="">{towers.names.length ? "Choose a tower" : "Loading towers…"}</option>
+              {towers.names.map((name, index) => <option key={name} value={index}>{name}</option>)}
+            </select>
+          </label>
         </div>
         {selected != null && (
-          <section className="ccard city-tower" aria-labelledby="tower-title" data-testid="tower-panel" ref={towerPanel} tabIndex={-1}>
+          <section className="ccard city-tower" aria-labelledby="tower-title" data-testid="tower-panel" ref={towerPanel} tabIndex={-1} onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                closeTower();
+              }
+            }}>
             <h2 className="h2 row">
               <span id="tower-title">{towers.names[selected]} tower</span>
-              <button className="x" onClick={closeTower} aria-label="Close tower details">✕</button>
+              <button className="x" onClick={closeTower} aria-label="Close tower details">
+                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="m6 6 8 8m0-8-8 8" />
+                </svg>
+              </button>
             </h2>
             {selWallets.length === 0 ? (
               <p className="text">No wallets live here this round.</p>

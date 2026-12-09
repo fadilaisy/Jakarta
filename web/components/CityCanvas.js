@@ -178,8 +178,6 @@ export default function CityCanvas({ city, me, selected, onSelect, onLayout }) {
     m.pins.innerHTML = "";
     m.towers.forEach((tw, ti) => {
       const ws = byTower.get(ti) ?? [];
-      tw.g.classList.toggle("sel", selected === ti);
-      tw.g.setAttribute("aria-pressed", String(selected === ti));
       if (ws.some((w) => w.status === "flagged")) {
         const [x, y] = tw.top, p = el("g", { transform: `translate(${x},${y - 12})`, "data-pin": "sybil" }, m.pins);
         el("path", { d: "M0 -8L8 0L0 8L-8 0Z", fill: "#101321", stroke: C.sybil, "stroke-width": 1.6 }, p);
@@ -217,7 +215,16 @@ export default function CityCanvas({ city, me, selected, onSelect, onLayout }) {
       }
     }
     seen.current = new Set(txs.map((e) => e.tx));
-  }, [city, ready, me, selected, onLayout]);
+  }, [city, ready, me, onLayout]);
+
+  // Selection is immediate and independent of repainting the wallet and Courier layers.
+  useEffect(() => {
+    if (!ready || !model.current) return;
+    model.current.towers.forEach(({ g }, index) => {
+      g.classList.toggle("sel", index === selected);
+      g.setAttribute("aria-pressed", String(index === selected));
+    });
+  }, [ready, selected]);
 
   return <div className="city-art" ref={host} data-ready={ready} />;
 }

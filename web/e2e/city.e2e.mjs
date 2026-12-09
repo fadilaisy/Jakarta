@@ -133,6 +133,16 @@ try {
   const mobileStatus = await statusCard.boundingBox();
   ok(mobileStatus.y + mobileStatus.height < mobileMap.y, "mobile puts claimer status before the map");
   ok(await p.evaluate(() => document.documentElement.scrollWidth === window.innerWidth), "City fits mobile without horizontal scrolling");
+  const picker = p.getByRole("combobox", { name: "Browse towers" });
+  const towerValue = await p.locator("[data-tower]").first().getAttribute("data-tower");
+  await picker.focus();
+  await picker.selectOption(towerValue);
+  await demoTower.waitFor();
+  ok(await picker.evaluate((node) => document.activeElement === node), "mobile tower picker keeps focus when the selection changes");
+  await p.locator(`[data-tower="${towerValue}"][aria-pressed="true"]`).waitFor();
+  ok(true, "selecting a tower also highlights it on the map");
+  await demoTower.getByRole("button", { name: "Close tower details" }).press("Escape");
+  ok(await picker.evaluate((node) => document.activeElement === node && node.value === ""), "Escape closes the panel and resets focus to the picker");
   await ctx.close();
 } finally {
   await browser.close();
