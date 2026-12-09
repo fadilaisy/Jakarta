@@ -213,6 +213,9 @@ export default function ClaimPage() {
         {delivery && <section className="card" aria-label="Step 3: Courier delivers">
           <span className="tag">Step 3 of 3</span>
           <h2 className="h2">{visiblePhase === "done" ? "Claim confirmed" : "Courier is sending your claim"}</h2>
+          {visiblePhase === "done" && amount != null && (
+            <p className="claim-amount" data-testid="claim-receipt-amount">{tusd8(amount)} <span>tUSD8 claimed</span></p>
+          )}
           <Step done={t.signedAt} label="Signed" meta={t.signedAt} />
           <Step done={t.block} label="Confirmed" meta={t.block && `block ${Number(t.block).toLocaleString("en-US")}`} />
           <div className="mini-city">

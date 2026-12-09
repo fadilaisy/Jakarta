@@ -111,7 +111,9 @@ try {
   await p.locator(".city-art svg").waitFor();
   await p.getByRole("button", { name: "Show their house" }).click();
   const demoTower = p.getByTestId("tower-panel");
-  await demoTower.getByText("Example claimer").waitFor();
+  await demoTower.getByTestId("guide-result").getByText("Eligible · Not claimed").waitFor();
+  ok(await p.getByTestId("house-marker").isVisible(), "the example house is explicitly marked on the map");
+  ok(await p.locator('[data-pod]').count() === 0, "sample reveal does not animate a payout");
   ok(await demoTower.evaluate((node) => document.activeElement === node), "Show their house focuses the tower details");
   ok(await demoTower.getByRole("link").count() === 0, "sample tower IDs never open the explorer");
   ok(await p.getByRole("link", { name: "Claim", exact: true }).count() === 0, "sample demo offers no live claim link");

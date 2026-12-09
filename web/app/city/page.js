@@ -58,6 +58,7 @@ function CityScreen({ sample }) {
   const towerTrigger = useRef(null);
   const [me, setMe] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [guide, setGuide] = useState(false);
   const [towers, setTowers] = useState({ byTower: new Map(), names: [] });
 
   // Poll the Courier's /city snapshot (HTTP only; Aevum has no WebSocket RPC).
@@ -90,6 +91,7 @@ function CityScreen({ sample }) {
   };
 
   const onSelect = useCallback((ti, trigger, moveFocus = true) => {
+    setGuide(false);
     if (ti == null) { focusTower.current = false; return setSelected(null); }
     towerTrigger.current = trigger;
     if (moveFocus && towerPanel.current) towerPanel.current.focus();
@@ -128,16 +130,20 @@ function CityScreen({ sample }) {
   const example = sample ? city.wallets.find((w) => w.status === "waiting") : null;
   const exampleTower = [...towers.byTower].find(([, wallets]) => wallets.some((w) => w.address === example?.address))?.[0];
   function showExample(event) {
-    if (exampleTower != null) onSelect(exampleTower, event.currentTarget);
+    if (exampleTower == null) return;
+    onSelect(exampleTower, event.currentTarget);
+    setGuide(true);
   }
   function closeTower() {
-    setSelected(null);
+    onSelect(null);
     towerTrigger.current?.focus();
   }
   const towerWallets = selected != null ? towers.byTower.get(selected) ?? [] : [];
   const selWallets = selected === exampleTower && example
     ? [example, ...towerWallets.filter((wallet) => wallet.address !== example.address)]
     : towerWallets;
+
+  const guided = Boolean(guide && example && selected === exampleTower);
 
   return (
     <>
@@ -191,8 +197,8 @@ function CityScreen({ sample }) {
         </div>
         <div className="city-main">
           <div className="city" data-testid="city">
-            <div className="city-map">
-              <CityCanvas city={city} me={sample ? example?.address : me} selected={selected} onSelect={onSelect} onLayout={onLayout} />
+            <div className="city-map" data-guided={guided} data-sample={sample}>
+              <CityCanvas city={city} guided={guided} me={sample ? example?.address : me} selected={selected} onSelect={onSelect} onLayout={onLayout} />
               <span className="city-round ctag" data-testid="round-tag">Round {city.round} · {sample ? "Sample" : city.paused ? "Paused" : "Live"}</span>
             </div>
             <ul className="legend" aria-label="Map legend">
@@ -220,7 +226,7 @@ function CityScreen({ sample }) {
           </label>
         </div>
         {selected != null && (
-          <section className="ccard city-tower" aria-labelledby="tower-title" data-testid="tower-panel" ref={towerPanel} tabIndex={-1} onKeyDown={(event) => {
+          <section className="ccard city-tower" aria-labelledby="tower-title" aria-describedby={guided ? "guide-result" : undefined} data-testid="tower-panel" ref={towerPanel} tabIndex={-1} onKeyDown={(event) => {
               if (event.key === "Escape") {
                 event.preventDefault();
                 closeTower();
@@ -234,7 +240,19 @@ function CityScreen({ sample }) {
                 </svg>
               </button>
             </h2>
-            {selWallets.length === 0 ? (
+            {guided && <div className="guide-result" id="guide-result" data-testid="guide-result">
+              <p className="text">Example claimer</p>
+              <p className="guide-stamp">Eligible · Not claimed</p>
+              <p className="text">This house can claim {fmt(example.amount)} tUSD8 in the sample round. No tokens moved.</p>
+            </div>}
+            {guided ? (
+              <details className="tower-other">
+                <summary>Other wallets in this tower</summary>
+                {selWallets.length > 1
+                  ? <ul className="wlist">{selWallets.slice(1).map((w) => <WalletLine key={w.address} w={w} sample={sample} />)}</ul>
+                  : <p className="text">No other wallets in this tower.</p>}
+              </details>
+            ) : selWallets.length === 0 ? (
               <p className="text">No wallets live here this round.</p>
             ) : (
               <ul className="wlist">{selWallets.map((w) => <WalletLine key={w.address} w={w} sample={sample} example={w.address === example?.address} />)}</ul>

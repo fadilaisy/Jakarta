@@ -117,6 +117,40 @@ button { font: inherit; }
 .city { border-radius: var(--radius-card); overflow: hidden; border: 1px solid #34304e; background: #17152c; }
 .city-map { position: relative; aspect-ratio: 976 / 560; }
 .city-map #fx { pointer-events: none; }
+.city-map[data-sample="true"][data-guided="false"] [data-pin="you"] { display: none; }
+.city-map:not([data-sample="true"]) .house-window-outline { display: none; }
+.city-map[data-guided="true"] [data-tower]:not(.sel) { filter: brightness(.52) saturate(.76); }
+.city-map[data-guided="true"] [data-tower]:not(.sel):is(:hover, :focus-visible) { filter: brightness(.82); }
+.city-map[data-guided="true"] [data-pin]:not([data-pin="you"]) { opacity: .28; }
+.house-marker {
+  position: absolute;
+  z-index: 1;
+  left: clamp(60px, var(--house-x), calc(100% - 60px));
+  top: calc(var(--house-y) - 10px);
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 4px 8px;
+  border: 1px solid var(--route);
+  border-radius: 999px;
+  background: var(--deep);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.house-pulse { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .city-map[data-guided="true"] .house-pulse { animation: house-reveal 520ms ease-out both; }
+  @keyframes house-reveal {
+    from { opacity: .85; transform: scale(1); }
+    to { opacity: 0; transform: scale(2.2); }
+  }
+}
+.guide-result { padding: 12px; display: grid; gap: 6px; border-left: 2px solid var(--route); background: var(--deep); border-radius: var(--radius-sm); }
+.guide-result .text { line-height: 1.5; }
+.guide-stamp { margin: 0; font: 700 17px/1.2 var(--font-display); color: var(--route); }
+.tower-other summary { min-height: 44px; padding-block: 11px; cursor: pointer; font-size: 13px; }
+.tower-other summary:focus-visible { outline: 2px solid var(--route); outline-offset: 2px; }
 .city-picker { display: none; }
 @media (max-width: 850px), (pointer: coarse) {
   .city-picker { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
