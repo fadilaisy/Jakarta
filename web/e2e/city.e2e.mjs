@@ -112,12 +112,27 @@ try {
   await p.getByRole("button", { name: "Show their house" }).click();
   const demoTower = p.getByTestId("tower-panel");
   await demoTower.getByText("Example claimer").waitFor();
+  ok(await demoTower.evaluate((node) => document.activeElement === node), "Show their house focuses the tower details");
   ok(await demoTower.getByRole("link").count() === 0, "sample tower IDs never open the explorer");
   ok(await p.getByRole("link", { name: "Claim", exact: true }).count() === 0, "sample demo offers no live claim link");
   ok(await p.getByRole("button", { name: "Connect wallet" }).count() === 0, "sample demo offers no live wallet control");
   await p.getByRole("link", { name: "City", exact: true }).click();
   ok(new URL(p.url()).searchParams.get("sample") === "1", "City navigation preserves sample mode");
+  await p.getByRole("button", { name: "Show their house" }).click();
+  await demoTower.getByText("Example claimer").waitFor();
+  const statusCard = p.locator(".city-status");
+  const map = p.getByTestId("city");
+  const desktopMap = await map.boundingBox();
+  const desktopStatus = await statusCard.boundingBox();
+  ok(desktopMap.x + desktopMap.width < desktopStatus.x && desktopMap.y === desktopStatus.y, "desktop puts claimer status beside the map");
   await p.screenshot({ path: `${SHOTS}/city-3-sample.png` });
+  await demoTower.getByRole("button", { name: "Close tower details" }).click();
+  ok(await p.getByRole("button", { name: "Show their house" }).evaluate((node) => document.activeElement === node), "closing tower details returns focus to the trigger");
+  await p.setViewportSize({ width: 390, height: 844 });
+  const mobileMap = await map.boundingBox();
+  const mobileStatus = await statusCard.boundingBox();
+  ok(mobileStatus.y + mobileStatus.height < mobileMap.y, "mobile puts claimer status before the map");
+  ok(await p.evaluate(() => document.documentElement.scrollWidth === window.innerWidth), "City fits mobile without horizontal scrolling");
   await ctx.close();
 } finally {
   await browser.close();

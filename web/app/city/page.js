@@ -37,7 +37,7 @@ function Tag({ tone = "neutral", children, testid }) {
 function WalletLine({ w, sample, example }) {
   const s = STATUS[w.status];
   return (
-    <li className="wline" data-status={w.status}>
+    <li className="wline" data-status={w.status} data-example={example || undefined}>
       <div className="wline-head">
         {sample ? <span className="mono">{example ? "Example claimer" : short(w.address)}</span> : <a href={addressUrl(w.address)} target="_blank" rel="noreferrer" className="mono">{short(w.address)}</a>}
         <Tag tone={s.tone}>{s.glyph} {s.label}</Tag>
@@ -55,6 +55,7 @@ function CityScreen({ sample }) {
   const [walletError, setWalletError] = useState("");
   const towerPanel = useRef(null);
   const focusTower = useRef(false);
+  const towerTrigger = useRef(null);
   const [me, setMe] = useState(null);
   const [selected, setSelected] = useState(null);
   const [towers, setTowers] = useState({ byTower: new Map(), names: [] });
@@ -88,7 +89,13 @@ function CityScreen({ sample }) {
     try { setMe((await connect()).address); } catch (e) { setWalletError(e.shortMessage ?? e.message); }
   };
 
-  const onSelect = useCallback((ti) => setSelected(ti), []);
+  const onSelect = useCallback((ti, trigger) => {
+    if (ti == null) { focusTower.current = false; return setSelected(null); }
+    towerTrigger.current = trigger;
+    if (towerPanel.current) towerPanel.current.focus();
+    else focusTower.current = true;
+    setSelected(ti);
+  }, []);
   const onLayout = useCallback((byTower, names) => setTowers({ byTower, names }), []);
   const mine = useMemo(() => me && city?.wallets.find((w) => w.address === me.toLowerCase()), [me, city]);
 
@@ -120,12 +127,17 @@ function CityScreen({ sample }) {
   const funded = BigInt(t.refilled || 0) > 0n ? t.refilled : t.roundTotal ?? "0";
   const example = sample ? city.wallets.find((w) => w.status === "waiting") : null;
   const exampleTower = [...towers.byTower].find(([, wallets]) => wallets.some((w) => w.address === example?.address))?.[0];
-  function showExample() {
-    if (exampleTower == null) return;
-    if (selected === exampleTower) towerPanel.current?.focus();
-    else { focusTower.current = true; setSelected(exampleTower); }
+  function showExample(event) {
+    if (exampleTower != null) onSelect(exampleTower, event.currentTarget);
   }
-  const selWallets = selected != null ? towers.byTower.get(selected) ?? [] : [];
+  function closeTower() {
+    setSelected(null);
+    towerTrigger.current?.focus();
+  }
+  const towerWallets = selected != null ? towers.byTower.get(selected) ?? [] : [];
+  const selWallets = selected === exampleTower && example
+    ? [example, ...towerWallets.filter((wallet) => wallet.address !== example.address)]
+    : towerWallets;
 
   return (
     <>
@@ -137,34 +149,17 @@ function CityScreen({ sample }) {
       )}
       {err && !city.sample && <div className="banner warn" role="alert">Courier is unavailable. Showing the last city snapshot.</div>}
       <main className="city-layout">
-        <div className="city-main">
+        <div className="city-status">
           {walletError && <p className="error" role="alert">{walletError}</p>}
           {example && <section className="ccard example-claimer" aria-labelledby="example-status">
-            <p className="hint">Example claimer</p>
-            <h1 className="h1" id="example-status">Ready to claim</h1>
-            <p className="text">{fmt(example.amount)} tUSD8 is available in this example. In a live round, the Courier pays the gas.</p>
+            <p className="text">Example claimer</p>
+            <h1 className="h2" id="example-status">Ready to claim</h1>
+            <p className="claim-amount">{fmt(example.amount)} <span>tUSD8</span></p>
+            <p className="text">In a live round, the Courier pays the gas.</p>
             <button className="btn primary" onClick={showExample} disabled={exampleTower == null}>Show their house</button>
           </section>}
-          <div className="city" data-testid="city">
-            <CityCanvas city={city} me={sample ? example?.address : me} selected={selected} onSelect={onSelect} onLayout={onLayout} />
-            <span className="pin" style={{ left: "2.5%", top: "21%" }} data-tone="route"><i />Factory · {fmt(funded)} tUSD8 funded</span>
-            <span className="pin" style={{ left: "36.9%", top: "41.4%" }} data-tone={city.round > 0 ? "success" : "neutral"}><i />Mayor hall · {city.round > 0 ? "2 of 3 · gate open" : "waiting for 2 of 3"}</span>
-            {t.flagged > 0 && <span className="pin" style={{ left: "61.5%", top: "16.4%" }} data-tone="sybil"><i />Scout · {t.flagged} flagged ✕</span>}
-            <span className="pin" style={{ left: "43%", top: "76.1%" }} data-tone="citizen"><i />↺ Round {city.round + 1} · citizens + new</span>
-            <div className="legend" aria-label="Legend">
-              <span><i style={{ background: "var(--ink-3)" }} />⌂ House = wallet</span>
-              <span><i style={{ background: "var(--lit)" }} />▮ Lit window = Claimed</span>
-              <span><i style={{ background: "var(--route)" }} />→ Courier = payout tx</span>
-              <span><i style={{ background: "var(--citizen)" }} />★ Citizen (next round)</span>
-              <span><i style={{ background: "var(--sybil)" }} />✕ Sybil = no route</span>
-            </div>
-          </div>
-          <p className="hint">Click a tower to see its wallets and, for flagged ones, Scout&apos;s reason. {!sample && <> Updates from vault events every {POLL_MS / 1000} s.</>}</p>
-        </div>
-
-        <aside className="city-side">
           {!sample && <section className="ccard" aria-label="Your house" data-testid="your-house">
-            <h2 className="h2">{me ? `Your house · ${short(me)}` : "Your house"}</h2>
+            <h1 className="h2">{me ? `Your house · ${short(me)}` : "Your house"}</h1>
             {!me ? (
               <>
                 <p className="text">Connect a wallet to find your window in the city.</p>
@@ -174,9 +169,10 @@ function CityScreen({ sample }) {
               <p className="text">This wallet is not in round {city.round}. <a href="/claim">Check on the claim page</a></p>
             ) : (
               <>
+                {mine.status === "waiting" && <p className="claim-amount">{fmt(mine.amount)} <span>tUSD8</span></p>}
                 <p className="text">
                   {mine.status === "claimed" && `${fmt(mine.amount)} tUSD8 claimed this round. Your window is lit ▮.`}
-                  {mine.status === "waiting" && `${fmt(mine.amount)} tUSD8 is waiting for you. Sign once; the Courier pays the gas.`}
+                  {mine.status === "waiting" && "Sign once; the Courier pays the gas."}
                   {mine.status === "flagged" && "Scout flagged this wallet, so no route goes to your house this round."}
                   {mine.status === "review" && "A Mayor is reviewing this wallet before the list is final."}
                   {mine.status === "off-list" && "You claimed in an earlier round. You are a citizen for the next one."}
@@ -192,29 +188,44 @@ function CityScreen({ sample }) {
               </>
             )}
           </section>}
+        </div>
+        <div className="city-main">
+          <div className="city" data-testid="city">
+            <div className="city-map">
+              <CityCanvas city={city} me={sample ? example?.address : me} selected={selected} onSelect={onSelect} onLayout={onLayout} />
+              <span className="city-round ctag" data-testid="round-tag">Round {city.round} · {sample ? "Sample" : city.paused ? "Paused" : "Live"}</span>
+            </div>
+            <ul className="legend" aria-label="Map legend">
+              <li><span className="legend-house" aria-hidden="true">⌂</span> House = wallet</li>
+              <li><span className="legend-lit" aria-hidden="true">▮</span> Lit window = claimed</li>
+              <li><span className="legend-route" aria-hidden="true">→</span> Courier payout</li>
+              <li><span className="legend-citizen" aria-hidden="true">★</span> Citizen (next round)</li>
+              <li><span className="legend-flagged" aria-hidden="true">✕</span> Flagged by Scout</li>
+            </ul>
+          </div>
+          <p className="text">Select a tower to see its wallets and their statuses. {!sample && <>Updates every {POLL_MS / 1000} s.</>}</p>
+        </div>
+        {selected != null && (
+          <section className="ccard city-tower" aria-labelledby="tower-title" data-testid="tower-panel" ref={towerPanel} tabIndex={-1}>
+            <h2 className="h2 row">
+              <span id="tower-title">{towers.names[selected]} tower</span>
+              <button className="x" onClick={closeTower} aria-label="Close tower details">✕</button>
+            </h2>
+            {selWallets.length === 0 ? (
+              <p className="text">No wallets live here this round.</p>
+            ) : (
+              <ul className="wlist">{selWallets.map((w) => <WalletLine key={w.address} w={w} sample={sample} example={w.address === example?.address} />)}</ul>
+            )}
+          </section>
+        )}
 
-          {selected != null && (
-            <section className="ccard" aria-label="Tower" data-testid="tower-panel" ref={towerPanel} tabIndex={-1}>
-              <h2 className="h2 row">
-                {towers.names[selected]} tower
-                <button className="x" onClick={() => setSelected(null)} aria-label="Close">✕</button>
-              </h2>
-              {selWallets.length === 0 ? (
-                <p className="text">No wallets live here this round.</p>
-              ) : (
-                <ul className="wlist">{selWallets.map((w) => <WalletLine key={w.address} w={w} sample={sample} example={w.address === example?.address} />)}</ul>
-              )}
-            </section>
-          )}
-
-        </aside>
         <section className="city-extra" aria-label="Round details">
           <div className="stats">
             <Stat label={`WALLETS IN ROUND ${city.round}`} value={t.wallets} detail={`${t.citizens} are citizens ★`} />
             <Stat label="FLAGGED BY SCOUT" value={t.flagged} detail={t.review ? `no route ✕ · ${t.review} in review` : "no route ✕"} tone="sybil" />
             <Stat label="CLAIMED" value={`${t.claimed} / ${t.eligible}`} detail="lit windows ▮" tone="lit" />
             <Stat label="DELIVERED" value={`${fmt(t.delivered)} tUSD8`} detail="by Courier →" tone="route" />
-            <Tag tone="citizen" testid="round-tag">★ Round {city.round} · {sample ? "sample" : city.paused ? "paused" : "live"}</Tag>
+            <Stat label="FACTORY FUNDED" value={`${fmt(funded)} tUSD8`} detail={city.round > 0 ? "Mayor gate opened (2 of 3)" : "Waiting for Mayor approval"} tone="route" />
           </div>
 
           <section className="ccard" aria-label="Courier role" data-testid="courier-role">

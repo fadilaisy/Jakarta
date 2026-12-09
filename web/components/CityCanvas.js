@@ -111,8 +111,8 @@ export default function CityCanvas({ city, me, selected, onSelect, onLayout }) {
       const m = { svg, towers, slots, pins, pods, couriers: [], still };
       model.current = m;
       towers.forEach((t, ti) => {
-        t.g.addEventListener("click", (e) => { e.stopPropagation(); onSelect?.(ti, t.name); });
-        t.g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect?.(ti, t.name); } });
+        t.g.addEventListener("click", (e) => { e.stopPropagation(); onSelect?.(ti, t.g); });
+        t.g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect?.(ti, t.g); } });
       });
       svg.addEventListener("click", () => onSelect?.(null));
 
@@ -179,6 +179,7 @@ export default function CityCanvas({ city, me, selected, onSelect, onLayout }) {
     m.towers.forEach((tw, ti) => {
       const ws = byTower.get(ti) ?? [];
       tw.g.classList.toggle("sel", selected === ti);
+      tw.g.setAttribute("aria-pressed", String(selected === ti));
       if (ws.some((w) => w.status === "flagged")) {
         const [x, y] = tw.top, p = el("g", { transform: `translate(${x},${y - 12})`, "data-pin": "sybil" }, m.pins);
         el("path", { d: "M0 -8L8 0L0 8L-8 0Z", fill: "#101321", stroke: C.sybil, "stroke-width": 1.6 }, p);
