@@ -82,8 +82,11 @@ MAYOR_KEY=.. VAULT=.. node src/mayor.js propose-round out/round2/claims.json 72 
 | `docs/DEPLOY.md` | Laptop runbook: Foundry, env vars, deploy, fork tests, verifier |
 | `agents/test/e2e.anvil.test.js` | Full loop on a local Aevum-shaped chain (Shanghai, chain id 44005) |
 | `agents/scripts/local-demo.js` | Sets up a full round on local anvil for UI work and demo rehearsal |
-| `web/` | Next.js app. `/claim` = gasless claim page (Figma screen 02) |
+| `agents/src/city.js` | City snapshot for `GET /city` on the Courier: vault events + claim list + Scout report |
+| `web/` | Next.js app, Night theme from the Figma Foundation. `/city` = live city screen (Figma page "6 · City screen"), `/claim` = gasless claim page (Figma screen 02) |
+| `web/public/city-art.svg` | Neon Metropolis city art, exported from the Figma file (node 29:72157) |
 | `web/e2e/claim.e2e.mjs` | Browser test of the claim page: eligible, not eligible, wrong network, reject, already claimed |
+| `web/e2e/city.e2e.mjs` | Browser test of the city: live claims light windows, feed, Scout's reason on a flagged tower, your house |
 
 ## Run it
 
@@ -92,10 +95,12 @@ MAYOR_KEY=.. VAULT=.. node src/mayor.js propose-round out/round2/claims.json 72 
 cd contracts && forge test                      # unit + fuzz + invariant
 AEVUM_RPC_URL=https://rpc-test.qday.info forge test --match-contract Fork -vv   # real tUSD8
 
-# web (claim page) against a local chain
+# web (city + claim page) against a local chain
 anvil --chain-id 44005 --hardfork shanghai &
 cd agents && node scripts/local-demo.js 0xYourWallet && set -a && . out/local.env && set +a && node src/courier.js &
 cd web && NEXT_PUBLIC_COURIER_URL=http://localhost:8787 NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8545 npm run dev
+# open http://localhost:3000/city   (or /city?sample=1 for a labelled sample town without a chain)
+# on testnet, start the Courier with VAULT_FROM_BLOCK=<deploy block> so /city does not scan the whole chain
 
 # agents
 cd agents && npm ci && npm test                 # unit + anvil end-to-end (needs anvil)
