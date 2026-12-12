@@ -4,6 +4,7 @@
 //   2. the claim list (out/claims.json from merkle-cli)
 //   3. Scout's report (out/scout-report.json: scores, bands, plain-English reasons)
 // The browser draws one window per wallet: lit = claimed, ✕ = flagged, ★ = citizen (claimed in an earlier round).
+import { signalImpact } from "./risk.js";
 import { getLogsChunked, toCityEvent } from "./events.js";
 
 const lc = (a) => String(a).toLowerCase();
@@ -18,6 +19,7 @@ const lc = (a) => String(a).toLowerCase();
  */
 export function buildSnapshot({ events, claims, scout = {}, state, courier, vault, explorer, head, feedSize = 40 }) {
   const round = Number(state.round);
+  if (scout.round != null && Number(scout.round) !== round) scout = {};
   const scoreOf = new Map((scout.scored ?? []).map((s) => [lc(s.address), s]));
   const flagged = new Map((scout.sybil ?? []).map((s) => [lc(s.address), s]));
   const review = new Map((scout.review ?? []).map((s) => [lc(s.address), s]));
@@ -60,7 +62,8 @@ export function buildSnapshot({ events, claims, scout = {}, state, courier, vaul
     };
   });
 
-  const revoked = events.some((e) => e.kind === "courier-revoked" && courier && e.courier === lc(courier)) || BigInt(state.expiry) === 0n;
+  const lastRole = events.findLast(e => ["courier-set","courier-revoked"].includes(e.kind) && courier && lc(e.courier)===lc(courier));
+  const revoked = lastRole?.kind === "courier-revoked" || BigInt(state.expiry)===0n;
   const count = (st) => wallets.filter((w) => w.status === st).length;
   return {
     chainId: 44005,
@@ -87,6 +90,11 @@ export function buildSnapshot({ events, claims, scout = {}, state, courier, vaul
       delivered: delivered.toString(),
       refilled: refilled.toString(),
       roundTotal,
+    },
+    impact:signalImpact(scout.scored),
+    reconciliation: state.paid == null ? null : {
+      root:state.root, paid:String(state.paid), total:String(state.total),
+      matches:state.synced && BigInt(state.paid)===delivered, closesAt:Number(state.closesAt)
     },
     scoutSummary: scout.summary ?? null,
     wallets,

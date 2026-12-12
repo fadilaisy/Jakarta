@@ -116,6 +116,7 @@ contract AirdropVault is EIP712, ReentrancyGuard {
     error SignatureExpired();
     error BadSignature();
     error BadParams();
+    error SettlementMismatch();
 
     modifier onlyMayor() {
         if (_mayorIndex(msg.sender) == type(uint256).max) revert NotMayor();
@@ -196,9 +197,12 @@ contract AirdropVault is EIP712, ReentrancyGuard {
         bytes32 r,
         bytes32 s
     ) external nonReentrant {
+        if (value == 0) revert BadParams();
+        uint256 prior = token.balanceOf(address(this));
         IERC3009(address(token)).receiveWithAuthorization(
             from, address(this), value, validAfter, validBefore, nonce, v, r, s
         );
+        if (token.balanceOf(address(this)) != prior + value) revert SettlementMismatch();
         emit Funded(from, value);
     }
 
@@ -278,11 +282,15 @@ contract AirdropVault is EIP712, ReentrancyGuard {
         if (r == 0 || block.timestamp > rd.deadline) revert RoundClosed();
         if (hasClaimed[r][account]) revert AlreadyClaimed();
         if (!MerkleProof.verifyCalldata(proof, rd.root, leaf(account, amount))) revert InvalidProof();
+        if (amount == 0 || account == address(this)) revert BadParams();
         if (uint256(rd.claimed) + amount > rd.total) revert OverRoundTotal();
 
         hasClaimed[r][account] = true;
         rd.claimed += uint128(amount);
+        // Only issue a receipt for the exact amount actually credited.
+        uint256 prior = token.balanceOf(account);
         token.safeTransfer(account, amount);
+        if (token.balanceOf(account) != prior + amount) revert SettlementMismatch();
         emit Claimed(r, account, amount, relayer);
     }
 

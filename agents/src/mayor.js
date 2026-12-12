@@ -9,6 +9,7 @@
 //   propose-unpause
 //   appeals                                   (list Scout appeals; COURIER_URL)
 //   rule <wallet> <overturned|upheld> [note]  (sign a ruling on an appeal)
+import { auditList } from "./merkle.js";
 import fs from "node:fs";
 import { createWalletClient, getAddress, parseEventLogs } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -43,12 +44,19 @@ switch (cmd) {
   }
   case "propose-round": {
     const claims = JSON.parse(fs.readFileSync(args[0], "utf8"));
+    console.log(auditList(claims));
     await send("proposeRound", [claims.root, BigInt(claims.total), hours(args[1] ?? 72)]);
     break;
   }
-  case "approve":
+  case "approve": {
+    const proposal = await read("proposal", [BigInt(args[0])]);
+    if (Number(proposal.action) === 0) {
+      const file = args[1] ?? process.env.CLAIMS_FILE ?? "out/claims.json";
+      console.log(auditList(JSON.parse(fs.readFileSync(file, "utf8")), {root:proposal.a, total:proposal.b}));
+    }
     await send("approve", [BigInt(args[0])]);
     break;
+  }
   case "propose-courier":
     await send("proposeCourier", [args[0], BigInt(args[1]), BigInt(args[2]), hours(args[3] ?? 72)]);
     break;

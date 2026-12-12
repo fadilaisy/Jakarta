@@ -3,7 +3,10 @@ import { COURIER_URL, short, tusd8 } from "./aevum";
 
 export async function fetchCity() {
   const res = await fetch(`${COURIER_URL}/city`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Courier /city ${res.status}`);
+  if (!res.ok) {
+    const body=await res.json().catch(()=>({}));
+    throw new Error(body.code==="NO_PUBLISHED_ROUND"?body.code:"Courier /city "+res.status);
+  }
   return res.json();
 }
 
@@ -79,6 +82,11 @@ export function sampleCity() {
   );
   return {
     sample: true,
+    // Illustrative counterfactuals for this fixed, entirely synthetic town.
+    impact:{scored:75,baseline:{clean:64,review:3,flagged:8},without:[
+      {id:"sharedFunder",clean:67,review:8,flagged:0,changed:11},
+      {id:"sameTiming",clean:64,review:3,flagged:8,changed:0}
+    ]},
     chainId: 44005,
     vault: "0x" + hex(40),
     explorer: "https://explorer-test.qday.info",

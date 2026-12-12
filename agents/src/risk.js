@@ -240,3 +240,26 @@ export function learnFromAppeals({ file = weightsFilePath(), round, appeals, sco
   fs.writeFileSync(file, JSON.stringify({ weights: learned.weights, appliedRounds }, null, 2));
   return { weights: learned.weights, changes: learned.changes, skipped: false, appliedRounds };
 }
+
+// Counterfactuals are read-only. Recompute from raw points before clamping,
+// so a saturated score or a negative history credit is handled correctly.
+export function signalImpact(scored = []) {
+  const rows = scored.filter(row => Array.isArray(row.signals));
+  if (!rows.length) return null;
+  function count(omit) {
+    const result = {clean:0, review:0, flagged:0, changed:0};
+    for (const {signals,score} of rows) {
+      const total = signals.reduce((sum,s)=>sum+(s.id===omit?0:s.points),0);
+      const band = bandFor(clamp(total));
+      result[band]++;
+      if (band!==bandFor(score)) result.changed++;
+    }
+    return result;
+  }
+  const baseline = count();
+  if (baseline.changed) return null;
+  const ids = new Set(rows.flatMap(r=>r.signals.map(s=>s.id)));
+  const without = Object.keys(DEFAULT_WEIGHTS).filter(id=>ids.has(id))
+    .map(id=>({id,...count(id)})).sort((a,b)=>b.changed-a.changed);
+  return without.length ? {scored:rows.length,baseline,without} : null;
+}

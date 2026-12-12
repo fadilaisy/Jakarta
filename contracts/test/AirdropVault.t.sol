@@ -7,6 +7,12 @@ import {MockTUSD8} from "./utils/MockTUSD8.sol";
 import {Merkle} from "./utils/Merkle.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
+contract ShortPayToken is MockTUSD8 {
+    function _update(address from, address to, uint256 amount) internal override {
+        super._update(from, to, from == address(0) ? amount : amount - 1);
+    }
+}
+
 contract AirdropVaultTest is Base {
     MockTUSD8 mock;
     uint64 deadline;
@@ -18,6 +24,26 @@ contract AirdropVaultTest is Base {
         _setUsers(5);
         mock.mint(address(vault), total);
         deadline = uint64(block.timestamp + 7 days);
+    }
+
+    function test_ShortPaymentRollsBackClaim() public {
+        ShortPayToken shortToken = new ShortPayToken();
+        _deploy(IERC20(address(shortToken)));
+        shortToken.mint(address(vault), total);
+        _activate(deadline);
+        bytes32[] memory proof = _proof(0);
+        vm.prank(users[0]);
+        vm.expectRevert(AirdropVault.SettlementMismatch.selector);
+        vault.claim(amounts[0], proof);
+        assertFalse(vault.hasClaimed(1, users[0]));
+        assertEq(shortToken.balanceOf(users[0]), 0);
+        (,, uint128 paid,) = vault.rounds(1);
+        assertEq(paid, 0);
+    }
+
+    function test_RejectZeroFunding() public {
+        vm.expectRevert(AirdropVault.BadParams.selector);
+        vault.fundWithAuthorization(users[0], 0, 0, 0, 0, 0, 0, 0);
     }
 
     // ------------------------------------------------------------ constructor

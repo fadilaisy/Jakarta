@@ -1,5 +1,7 @@
 # Drop City
 
+[Watch the local payment flow](docs/ui/Drop-City-rehearsal.mp4) · [Verified receipt](docs/ui/receipt.png) · [Rehearsal and rubric](docs/REHEARSAL.md)
+
 **An airdrop you can watch.** Drop City is a tUSD8 airdrop vault on the QDay Aevum testnet (chain 44005), run by three AI-assisted roles and shown as a live isometric city.
 
 - **Scout** looks at every claimant wallet and flags sybil farms (many wallets funded by the same address at the same time). It writes a short plain-English report for the Mayors.
@@ -46,7 +48,7 @@ You need 3 funded wallets: the deployer (tQDAY plus at least 0.1 tUSD8), Mayor B
 
 - A flagged wallet sees **Scout's reason** on the claim page and can **appeal with a free signature** (EIP-712 `Appeal`, which proves they own the wallet).
 - A Mayor rules with a signed `Ruling`: `node src/mayor.js appeals` lists them and `node src/mayor.js rule <wallet> overturned|upheld "note"` decides. Only the 3 vault Mayors can rule, and only once per appeal.
-- Overturned flags are **Scout false positives**. They're counted publicly on the claim page ("2 flagged · 1 appealed · 1 overturned (50.0% false positives)") and served at `GET /scout/stats`. The full record is at `GET /appeals`.
+- Overturned flags are **Scout false positives**. They're counted publicly on the claim page ("2 flagged · 1 appealed · 1 overturned (50.0% of flags overturned)") and served at `GET /scout/stats`. The full record is at `GET /appeals`.
 - Overturned wallets are **reinstated** in the next round's list (`next-round-cli.js` reads `out/appeals.json`).
 
 ## Town loop: rounds and citizens
@@ -98,54 +100,22 @@ With Playwright and Chromium installed, run `node e2e/demo.e2e.mjs` from `web/` 
 
 ## Run it
 
+[Build and rehearse the complete stack](docs/REHEARSAL.md) or [prepare an Aevum deployment](docs/DEPLOY.md). The verifier needs a trusted vault address at build time. For an interactive local round, start Anvil with chain ID 44005 and the Shanghai hard fork. In a separate terminal from the repository root, run the following with a local wallet address.
+
 ```bash
-# contracts
-cd contracts && forge test                      # unit + fuzz + invariant
-AEVUM_RPC_URL=https://rpc-test.qday.info forge test --match-contract Fork -vv   # real tUSD8
-
-# web (city + claim page) against a local chain
-anvil --chain-id 44005 --hardfork shanghai &
-cd agents && node scripts/local-demo.js 0xYourWallet && set -a && . out/local.env && set +a && node src/courier.js &
-cd web && NEXT_PUBLIC_COURIER_URL=http://localhost:8787 NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8545 npm run dev
-# open http://localhost:3000/city   (or /city?sample=1 for a labelled sample town without a chain)
-# on testnet, start the Courier with VAULT_FROM_BLOCK=<deploy block> so /city does not scan the whole chain
-
-# agents
-cd agents && npm ci && npm test                 # unit + anvil end-to-end (needs anvil)
-node src/scout-cli.js candidates.json out/scout-report.json
-node src/merkle-cli.js out/scout-report.json out/claims.json
-MAYOR_KEY=.. VAULT=.. node src/mayor.js propose-round out/claims.json 72
-MAYOR_KEY=.. VAULT=.. node src/mayor.js approve 0        # second Mayor
-COURIER_KEY=.. VAULT=.. node src/courier.js
+(cd contracts && forge build)
+(cd agents && npm ci && node scripts/local-demo.js 0xYourWallet)
+set -a
+source agents/out/local.env
+set +a
+(cd agents && node src/courier.js) &
+cd web && npm ci
+NEXT_PUBLIC_VAULT="$VAULT" NEXT_PUBLIC_LOCAL_TOKEN="$TOKEN" NEXT_PUBLIC_RPC_URL="$AEVUM_RPC_URL" NEXT_PUBLIC_COURIER_URL=http://localhost:8787 npm run dev
 ```
 
-Deploy to Aevum testnet: follow the step-by-step runbook in [docs/DEPLOY.md](docs/DEPLOY.md).
+## Settlement evidence
 
-## Deployed (Aevum testnet 44005)
-
-Fill these in from the output of `agents/scripts/testnet-path.js` (it prints the same rows) or from the explorer. Steps are in the order they run. See [docs/DEPLOY.md](docs/DEPLOY.md) for how to run them.
-
-**Deploy flow** (organizer side)
-
-| # | Step | Who signs | Contract call | Tx / address |
-|---|---|---|---|---|
-| 1 | Deploy `AirdropVault` | Deployer | constructor(tUSD8, treasury, 3 Mayors) | `0x…` address · [tx](https://explorer-test.qday.info/tx/TX_HASH) |
-| 2 | Bytecode match | nobody (read only) | `verify-bytecode.js` | `MATCH` / `MISMATCH` |
-| 3 | Fund vault with one EIP-3009 signature | Funder signs, Deployer sends | `fundWithAuthorization` | [tx](https://explorer-test.qday.info/tx/TX_HASH) |
-| 4 | Mayor A proposes round (Merkle root) | Mayor A | `proposeRound(root, total, deadline)` | [tx](https://explorer-test.qday.info/tx/TX_HASH) |
-| 5 | Mayor B approves round, round goes live | Mayor B | `approve(id)` | [tx](https://explorer-test.qday.info/tx/TX_HASH) |
-| 6 | Mayor A proposes Courier (cap, per-claim cap, expiry) | Mayor A | `proposeCourier(...)` | [tx](https://explorer-test.qday.info/tx/TX_HASH) |
-| 7 | Mayor B approves Courier | Mayor B | `approve(id)` | [tx](https://explorer-test.qday.info/tx/TX_HASH) |
-
-**Claim flow** (claimer side)
-
-| # | Step | Who signs | Contract call | Tx |
-|---|---|---|---|---|
-| 1 | Claimer signs EIP-712 `Claim` | Claimer (0 tQDAY) | none, off-chain | no tx (free) |
-| 2 | Courier relays the claim, claimer gets tUSD8 | Courier | `claimFor(account, amount, proof, deadline, sig)` | [tx](https://explorer-test.qday.info/tx/TX_HASH) |
-| 3 | Claimer's tQDAY spent on gas | — | — | `0` wei |
-| 4 | Mayor revokes Courier (demo of the kill switch) | any one Mayor | `revokeCourier(courier)` | [tx](https://explorer-test.qday.info/tx/TX_HASH) |
-| 5 | Sweep leftovers to treasury after deadline (optional) | anyone | `sweep()` | [tx](https://explorer-test.qday.info/tx/TX_HASH) |
+This post-deadline branch has passed local rehearsals and fork tests. There is no public settlement hash for this build. The deployment script writes mock-token runs under `agents/out/rehearsal/`. For a public run, check the configured RPC, vault, token and transaction hashes in the explorer before sharing evidence. Use `/verify?tx=<transaction-hash>` to match a claim and its token transfer without connecting a wallet.
 
 ## Bytecode-match verifier
 
@@ -189,9 +159,9 @@ Anyone can re-run it: it needs no key. `testnet-path.js` runs the same check rig
 | Unclaimed funds stuck | After the deadline, anyone can `sweep()` to the fixed treasury. |
 | Wrong chain | Agents and the deploy script refuse any chain id other than 44005. |
 
-Tests: 41 Foundry tests (incl. fuzz and 4 invariants) plus 2 fork tests on real tUSD8 that run when `AEVUM_RPC_URL` is set, and 84 agent tests, including the full single-round loop and the 2-round town loop on a local chain.
+Tests: 43 local Foundry tests (incl. fuzz and 4 invariants) plus 2 fork tests on real tUSD8 that run when `AEVUM_RPC_URL` is set, and 93 agent tests and 8 browser-verifier unit tests, including the full single-round loop and the 2-round town loop on a local chain.
 
-**Disclosure:** the 8-wallet sybil farm in the demo is seeded by us to show Scout working. The builder payout is real.
+**Disclosure:** the 8-wallet sybil farm in the demo is seeded by us to show Scout working. The recorded payout uses mock tUSD8 on a local chain.
 
 ## Aevum notes
 
