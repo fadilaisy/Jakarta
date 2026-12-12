@@ -83,10 +83,18 @@ MAYOR_KEY=.. VAULT=.. node src/mayor.js propose-round out/round2/claims.json 72 
 | `agents/test/e2e.anvil.test.js` | Full loop on a local Aevum-shaped chain (Shanghai, chain id 44005) |
 | `agents/scripts/local-demo.js` | Sets up a full round on local anvil for UI work and demo rehearsal |
 | `agents/src/city.js` | City snapshot for `GET /city` on the Courier: vault events + claim list + Scout report |
-| `web/` | Next.js app, Night theme from the Figma Foundation. `/city` = live city screen (Figma page "6 · City screen"), `/claim` = gasless claim page (Figma screen 02) |
+| `web/` | Next.js city explorer, wallet directory, agent feed and guided gasless claim |
 | `web/public/city-art.svg` | Neon Metropolis city art, exported from the Figma file (node 29:72157) |
 | `web/e2e/claim.e2e.mjs` | Browser test of the claim page: eligible, not eligible, wrong network, reject, already claimed |
 | `web/e2e/city.e2e.mjs` | Browser test of the city: live claims light windows, feed, Scout's reason on a flagged tower, your house |
+
+## Explore the city without a wallet
+
+[Desktop](docs/ui/city.png) · [Mobile](docs/ui/mobile.png) · [Claim](docs/ui/claim.png)
+
+Run `cd web && npm ci && npm run dev`, then open [the demo](http://localhost:3000/city?sample=1). Choose **Find my wallet**, then **Simulate delivery**. Watch the selected window light up and check the Courier entry under Activity. Reset the demo to restore the initial round. All sample data stays in memory. The Claim tab opens the separate testnet flow.
+
+With Playwright and Chromium installed, run `node e2e/demo.e2e.mjs` from `web/` against the running app. This check needs no chain or Courier.
 
 ## Run it
 

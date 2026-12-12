@@ -1,26 +1,55 @@
 import Link from "next/link";
+import { Map, PackageOpen, Activity, Wallet, Layers } from "lucide-react";
 import { short } from "../lib/aevum";
 
-const NAV = ["City", "Claim", "Scout", "Mayor", "Courier"];
-// Scout, Mayor and Courier have their own screens in Figma; for the hackathon their live data sits on the City screen.
-const LINKS = { City: "/city", Claim: "/claim" };
-
-export default function TopBar({ active, address, onConnect }) {
+export default function TopBar({ active, address, onConnect, sample = false }) {
+  const city = sample ? "/city?sample=1" : "/city";
   return (
-    <header className="topbar">
-      <Link className="brand" href="/">Drop City</Link>
-      <nav style={{ display: "contents" }}>
-        {NAV.map((n) =>
-          LINKS[n] ? (
-            <Link key={n} className="nav" href={LINKS[n]} aria-current={active === n ? "page" : undefined}>{n}</Link>
-          ) : (
-            <span key={n} className="nav" title="Shown on the City screen for now">{n}</span>
-          ),
+    <header>
+      <div className="topbar wrap">
+        <Link className="brand" href={city}>
+          <Layers size={29} strokeWidth={3} />
+          Drop City
+        </Link>
+        <nav>
+          <Link
+            className="nav"
+            href={city}
+            aria-current={active === "City" ? "page" : undefined}
+          >
+            <Map />
+            City map
+          </Link>
+          <Link
+            className="nav"
+            href="/claim"
+            aria-current={active === "Claim" ? "page" : undefined}
+          >
+            <PackageOpen />
+            Claim
+          </Link>
+          <a className="nav" href={city + "#activity"}>
+            <Activity />
+            Activity
+          </a>
+        </nav>
+        <span className="network">Aevum testnet</span>
+        {sample ? (
+          <a className="wallet" href="/city">
+            Exit demo ↗
+          </a>
+        ) : address ? (
+          <a className="wallet" href="/claim">
+            <Wallet />
+            {short(address)}
+          </a>
+        ) : (
+          <button className="wallet" onClick={onConnect}>
+            <Wallet />
+            Connect wallet
+          </button>
         )}
-      </nav>
-      <div className="spacer" />
-      <span className="network">● Aevum testnet 44005</span>
-      <button className="wallet" onClick={onConnect}>{address ? short(address) : "Connect wallet"}</button>
+      </div>
     </header>
   );
 }
