@@ -99,7 +99,7 @@ export default function CityCanvas({ city, me, selected, onSelect, onLayout }) {
       if (stop || !host.current) return;
       host.current.innerHTML = text;
       const svg = host.current.querySelector("svg");
-      svg.setAttribute("role", "img");
+      svg.setAttribute("role", "group");
       svg.setAttribute("aria-label", "Drop City: one tower window per wallet");
       const { towers, slots } = parseArt(svg);
       const fx = el("g", { id: "fx" }, svg);
@@ -167,7 +167,7 @@ export default function CityCanvas({ city, me, selected, onSelect, onLayout }) {
       if (ws.some((w) => w.status === "flagged")) { stroke = C.sybil; state = "flagged"; }
       else if (ws.some((w) => w.status === "claimed")) { stroke = C.window; filter = "url(#glow)"; state = "claimed"; }
       else if (ws.some((w) => w.status === "review")) { stroke = C.review; dash = "2 2"; state = "review"; }
-      else if (ws.length) state = "waiting";
+      else if (ws.length) { state = "waiting"; stroke = "#8586ac"; }
       s.el.setAttribute("stroke", stroke);
       s.el.dataset.state = state;
       filter ? s.el.setAttribute("filter", filter) : s.el.removeAttribute("filter");

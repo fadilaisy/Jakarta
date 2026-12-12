@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
+<defs>
+<linearGradient id="a" x2=".3" y2="1"><stop stop-color="#a494ff"/><stop offset="1" stop-color="#5a35e9"/></linearGradient>
+<linearGradient id="b" x2=".4" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#dbd5ff"/></linearGradient>
+</defs>
+<g transform="rotate(10 90 90)">
+<path d="M19 81 60 131 52 78 90 148 128 78 120 131 161 81" stroke="#7463bd" stroke-width="2" fill="none"/>
+<path fill="url(#a)" d="M19 81a71 71 0 0 1 142 0Q145 65 128 78Q109 58 90 78Q71 58 52 78Q35 65 19 81"/>
+<path fill="url(#b)" d="M90 10Q51 18 52 78Q71 58 90 78ZM90 10Q129 18 128 78Q145 65 161 81A71 71 0 0 0 90 10"/>
+<path d="m58 117 32-16 32 16-32 17" fill="#ffe69d"/>
+<path d="m58 117 32 17v35l-32-18" fill="#ffbb4f"/>
+<path d="m122 117-32 17v35l32-18" fill="#ee8333"/>
+<path fill="#fff4cf" d="m69 111 8-4 33 17v14l-8 4v-14z"/>
+<path fill="#fff" d="m67 134 11 6v7l-11-6"/>
+</g>
+<path fill="#988aff" d="m17 99 3 9 9 3-9 3-3 9-3-9-9-3 9-3zM150 8l3 8 8 3-8 3-3 8-3-8-8-3 8-3zM142 135l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>
+</svg>

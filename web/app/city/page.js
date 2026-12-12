@@ -5,54 +5,125 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import TopBar from "../../components/TopBar";
-import CityCanvas from "../../components/CityCanvas";
+import MapView from "../../components/MapView";
+import {
+  Wallet,
+  CircleCheck,
+  ShieldAlert,
+  Package,
+  ArrowRight,
+  Truck,
+  Landmark,
+  Factory,
+  Activity,
+  Radio,
+} from "lucide-react";
 import { short, tusd8, txUrl, addressUrl, wib } from "../../lib/aevum";
 import { hasWallet, connect, onWalletChange } from "../../lib/wallet";
-import { fetchCity, sampleCity, describe, AGENT_COLOR, POLL_MS } from "../../lib/city";
+import {
+  fetchCity,
+  sampleCity,
+  describe,
+  AGENT_COLOR,
+  POLL_MS,
+} from "../../lib/city";
 
-const fmt = (u) => Number(tusd8(u ?? 0)).toLocaleString("en-US", { maximumFractionDigits: 2 });
+const fmt = (u) =>
+  Number(tusd8(u ?? 0)).toLocaleString("en-US", { maximumFractionDigits: 6 });
 const STATUS = {
   claimed: { glyph: "▮", label: "Claimed", tone: "claimed" },
   waiting: { glyph: "⌂", label: "Can claim", tone: "route" },
   flagged: { glyph: "✕", label: "Flagged by Scout", tone: "sybil" },
   review: { glyph: "?", label: "Mayor review", tone: "neutral" },
-  "off-list": { glyph: "⌂", label: "Not on this round's list", tone: "neutral" },
+  "off-list": {
+    glyph: "⌂",
+    label: "Not on this round's list",
+    tone: "neutral",
+  },
 };
-const hhmm = (t) => (t ? new Date(t * 1000).toLocaleTimeString("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }) : null);
+const hhmm = (t) =>
+  t
+    ? new Date(t * 1000).toLocaleTimeString("en-GB", {
+        timeZone: "Asia/Jakarta",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
 
-function Stat({ label, value, detail, tone }) {
+const icons = {
+  Courier: Truck,
+  Scout: ShieldAlert,
+  Factory,
+  Mayor: Landmark,
+  Vault: Package,
+};
+function Stat({ icon: Icon, label, value, detail, tone }) {
   return (
-    <div className="stat">
-      <span className="stat-label">{label}</span>
-      <span className="stat-value" data-tone={tone}>{value}</span>
-      <span className="stat-detail">{detail}</span>
+    <div className="stat" data-tone={tone}>
+      <div className="stat-icon">
+        <Icon />
+      </div>
+      <div>
+        <span>{label}</span>
+        <strong>
+          {value} <small>{detail}</small>
+        </strong>
+      </div>
     </div>
   );
 }
 
-function Tag({ tone = "neutral", children, testid }) {
-  return <span className="ctag" data-tone={tone} data-testid={testid}>{children}</span>;
-}
-
-function WalletLine({ w, explorer }) {
-  const s = STATUS[w.status];
-  return (
-    <li className="wline" data-status={w.status}>
-      <div className="wline-head">
-        <a href={addressUrl(w.address)} target="_blank" rel="noreferrer" className="mono">{short(w.address)}</a>
-        <Tag tone={s.tone}>{s.glyph} {s.label}</Tag>
-        {w.citizen && <Tag tone="citizen">★ Citizen</Tag>}
-      </div>
-      {w.reason && w.status !== "claimed" && <p className="wline-reason" data-testid="scout-reason">{w.reason}</p>}
-      {w.claimTx && <a className="wline-tx" href={txUrl(w.claimTx)} target="_blank" rel="noreferrer">tx {short(w.claimTx)} ↗</a>}
-    </li>
+function CityScreen({ sample }) {
+  const [walletError, setWalletError] = useState("");
+  const [demoStep, setDemoStep] = useState(0);
+  const [agent, setAgent] = useState("All");
+  const [demoWallet] = useState(() =>
+    sample
+      ? sampleCity().wallets.find((w) => w.status === "waiting").address
+      : null,
   );
-}
-
-function CityScreen() {
-  const params = useSearchParams();
-  const sample = params.get("sample") === "1";
-  const [city, setCity] = useState(sample ? sampleCity() : null);
+  function tryDemo() {
+    if (demoStep === 0) {
+      setMe(demoWallet);
+      setDemoStep(1);
+      return;
+    }
+    if (demoStep === 2) {
+      setCity(sampleCity());
+      setSelected(null);
+      setMe(null);
+      setDemoStep(0);
+      return;
+    }
+    const amount = mine.amount,
+      tx = "demo-delivery";
+    const add = (v) => String(BigInt(v) + BigInt(amount));
+    setAgent("All");
+    setCity({
+      ...city,
+      wallets: city.wallets.map((w) =>
+        w === mine ? { ...w, status: "claimed" } : w,
+      ),
+      courier: { ...city.courier, spent: add(city.courier.spent) },
+      totals: {
+        ...city.totals,
+        claimed: city.totals.claimed + 1,
+        delivered: add(city.totals.delivered),
+      },
+      feed: [
+        {
+          kind: "courier-delivery",
+          account: me,
+          amount,
+          tx,
+          time: Math.floor(Date.now() / 1000),
+        },
+        ...city.feed,
+      ],
+    });
+    setDemoStep(2);
+  }
+  const [city, setCity] = useState(() => (sample ? sampleCity() : null));
   const [err, setErr] = useState("");
   const [me, setMe] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -61,18 +132,25 @@ function CityScreen() {
   // Poll the Courier's /city snapshot (HTTP only; Aevum has no WebSocket RPC).
   useEffect(() => {
     if (sample) return;
-    let stop = false, timer;
+    let stop = false,
+      timer;
     const tick = async () => {
       try {
         const c = await fetchCity();
-        if (!stop) { setCity(c); setErr(""); }
+        if (!stop) {
+          setCity(c);
+          setErr("");
+        }
       } catch (e) {
         if (!stop) setErr(e.message);
       }
       if (!stop) timer = setTimeout(tick, POLL_MS);
     };
     tick();
-    return () => { stop = true; clearTimeout(timer); };
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
   }, [sample]);
 
   const refresh = useCallback(async () => {
@@ -80,170 +158,341 @@ function CityScreen() {
     const [a] = await window.ethereum.request({ method: "eth_accounts" });
     setMe(a ?? null);
   }, []);
-  useEffect(() => { refresh(); return onWalletChange(refresh); }, [refresh]);
+  useEffect(() => {
+    if (!sample) {
+      refresh().catch(() => {});
+      return onWalletChange(refresh);
+    }
+  }, [refresh, sample]);
   const onConnect = async () => {
-    if (!hasWallet()) return setErr("No wallet found. Install MetaMask or another EVM wallet.");
-    try { setMe((await connect()).address); } catch (e) { setErr(e.shortMessage ?? e.message); }
+    setWalletError("");
+    if (!hasWallet())
+      return setWalletError(
+        "No wallet found. Install MetaMask or another EVM wallet.",
+      );
+    try {
+      setMe((await connect()).address);
+    } catch (e) {
+      setWalletError(e.shortMessage ?? e.message);
+    }
   };
 
   const onSelect = useCallback((ti) => setSelected(ti), []);
-  const onLayout = useCallback((byTower, names) => setTowers({ byTower, names }), []);
-  const mine = useMemo(() => me && city?.wallets.find((w) => w.address === me.toLowerCase()), [me, city]);
+  const onLayout = useCallback(
+    (byTower, names) => setTowers({ byTower, names }),
+    [],
+  );
+  const mine = useMemo(
+    () => me && city?.wallets.find((w) => w.address === me.toLowerCase()),
+    [me, city],
+  );
 
   if (!city) {
     return (
       <>
         <TopBar active="City" address={me} onConnect={onConnect} />
-        <main className="body">
-          <p className="text" role="status">{err ? `Can't reach the Courier: ${err}` : "Loading the city…"}</p>
-          {err && <a className="btn secondary" style={{ alignSelf: "flex-start" }} href="/city?sample=1">Open the sample town</a>}
+        <main className="body fallback">
+          <img src="/drop.svg" alt="" width="140" />
+          <h1>{err ? "The city is offline" : "Connecting to Aevum…"}</h1>
+          {walletError && <p role="alert">{walletError}</p>}
+          <p className="text" role="status">
+            {err
+              ? `Waiting for the Courier service. We’ll retry automatically every four seconds.`
+              : "Loading the city…"}
+          </p>
+          {err && (
+            <a className="btn secondary" href="/city?sample=1">
+              Try the wallet-free demo →
+            </a>
+          )}
         </main>
       </>
     );
   }
 
   const t = city.totals;
-  const cap = BigInt(city.courier.cap || 0), spent = BigInt(city.courier.spent || 0);
+  const cap = BigInt(city.courier.cap || 0),
+    spent = BigInt(city.courier.spent || 0);
   const pct = cap > 0n ? Number((spent * 1000n) / cap) / 10 : 0;
   const scoutLine = city.wallets.find((w) => w.status === "flagged");
   // Funded = Funded events (EIP-3009 fund); a vault minted to directly (local chain) falls back to the live round's total.
-  const funded = BigInt(t.refilled || 0) > 0n ? t.refilled : t.roundTotal ?? "0";
-  const selWallets = selected != null ? towers.byTower.get(selected) ?? [] : [];
-
+  const funded =
+    BigInt(t.refilled || 0) > 0n ? t.refilled : (t.roundTotal ?? "0");
+  const events = city.feed.map((e) => ({
+    ...describe(e, city.courier.address),
+    e,
+  }));
+  if (scoutLine)
+    events.unshift({
+      agent: "Scout",
+      text: city.scoutSummary || t.flagged + " flagged wallets",
+    });
+  const filtered = events.filter((d) => agent === "All" || d.agent === agent);
   return (
     <>
-      <TopBar active="City" address={me} onConnect={onConnect} />
-      {city.sample && (
-        <div className="banner" role="note" data-testid="sample-banner">
-          Sample data: made-up wallets and tx hashes for rehearsal. Nothing here is on chain.
-        </div>
-      )}
-      {err && !city.sample && <div className="banner warn" role="alert">Courier unreachable, showing the last snapshot: {err}</div>}
-      <main className="city-layout">
-        <div className="city-main">
-          <div className="stats">
-            <Stat label={`WALLETS IN ROUND ${city.round}`} value={t.wallets} detail={`${t.citizens} are citizens ★`} />
-            <Stat label="FLAGGED BY SCOUT" value={t.flagged} detail={t.review ? `no route ✕ · ${t.review} in review` : "no route ✕"} tone="sybil" />
-            <Stat label="CLAIMED" value={`${t.claimed} / ${t.eligible}`} detail="lit windows ▮" tone="lit" />
-            <Stat label="DELIVERED" value={`${fmt(t.delivered)} tUSD8`} detail="by Courier →" tone="route" />
-            <Tag tone="citizen" testid="round-tag">★ Round {city.round} · {city.paused ? "paused" : "live"}</Tag>
+      <TopBar
+        active="City"
+        address={me}
+        onConnect={onConnect}
+        sample={sample}
+      />
+      <main className="wrap dashboard">
+        <div className="heading">
+          <div>
+            <h1>City overview</h1>
+            <span className="round" data-testid="round-tag">
+              Round {city.round}
+            </span>
           </div>
-
-          <div className="city" data-testid="city">
-            <CityCanvas city={city} me={me} selected={selected} onSelect={onSelect} onLayout={onLayout} />
-            <span className="pin" style={{ left: "2.5%", top: "21%" }} data-tone="route"><i />Factory · {fmt(funded)} tUSD8 funded</span>
-            <span className="pin" style={{ left: "36.9%", top: "41.4%" }} data-tone={city.round > 0 ? "success" : "neutral"}><i />Mayor hall · {city.round > 0 ? "2 of 3 · gate open" : "waiting for 2 of 3"}</span>
-            {t.flagged > 0 && <span className="pin" style={{ left: "61.5%", top: "16.4%" }} data-tone="sybil"><i />Scout · {t.flagged} flagged ✕</span>}
-            <span className="pin" style={{ left: "43%", top: "76.1%" }} data-tone="citizen"><i />↺ Round {city.round + 1} · citizens + new</span>
-            <div className="legend" aria-label="Legend">
-              <span><i style={{ background: "var(--ink-3)" }} />⌂ House = wallet</span>
-              <span><i style={{ background: "var(--lit)" }} />▮ Lit window = Claimed</span>
-              <span><i style={{ background: "var(--route)" }} />→ Courier = payout tx</span>
-              <span><i style={{ background: "var(--citizen)" }} />★ Citizen (next round)</span>
-              <span><i style={{ background: "var(--sybil)" }} />✕ Sybil = no route</span>
-            </div>
-          </div>
-          <p className="hint">Click a tower to see its wallets and, for flagged ones, Scout&apos;s reason. Live from vault events every {POLL_MS / 1000} s.</p>
+          {sample ? (
+            <strong className="sample" data-testid="sample-banner">
+              Sample data · Off-chain demo
+            </strong>
+          ) : (
+            <span className="sync">
+              <Radio />
+              {err
+                ? "Last snapshot"
+                : city.paused
+                  ? "Paused"
+                  : city.round
+                    ? "Live · 4s updates"
+                    : "Waiting for round"}
+            </span>
+          )}
         </div>
-
-        <aside className="city-side">
-          <section className="ccard" aria-label="Your house" data-testid="your-house">
-            <h2 className="h2">{me ? `Your house · ${short(me)}` : "Your house"}</h2>
-            {!me ? (
-              <>
-                <p className="text">Connect a wallet to find your window in the city.</p>
-                <button className="btn primary" onClick={onConnect}>Connect wallet</button>
-              </>
-            ) : !mine ? (
-              <p className="text">This wallet is not in round {city.round}. <a href="/claim">Check on the claim page</a></p>
-            ) : (
-              <>
-                <p className="text">
-                  {mine.status === "claimed" && `${fmt(mine.amount)} tUSD8 claimed this round. Your window is lit ▮.`}
-                  {mine.status === "waiting" && `${fmt(mine.amount)} tUSD8 is waiting for you. Sign once; the Courier pays the gas.`}
-                  {mine.status === "flagged" && "Scout flagged this wallet, so no route goes to your house this round."}
-                  {mine.status === "review" && "A Mayor is reviewing this wallet before the list is final."}
-                  {mine.status === "off-list" && "You claimed in an earlier round. You are a citizen for the next one."}
-                </p>
-                {mine.reason && mine.status !== "claimed" && <p className="wline-reason">{mine.reason}</p>}
-                <div className="btns">
-                  <Tag tone={STATUS[mine.status].tone}>{STATUS[mine.status].glyph} {STATUS[mine.status].label}</Tag>
-                  {mine.citizen && <Tag tone="citizen">★ Citizen</Tag>}
-                </div>
-                {mine.status === "waiting" && <a className="btn primary" href="/claim">Claim gasless</a>}
-                {mine.status === "flagged" && <a className="btn secondary" href="/claim">Appeal on the claim page</a>}
-                {mine.claimTx && <a className="wline-tx" href={txUrl(mine.claimTx)} target="_blank" rel="noreferrer">tx {short(mine.claimTx)} ↗</a>}
-              </>
-            )}
-          </section>
-
-          {selected != null && (
-            <section className="ccard" aria-label="Tower" data-testid="tower-panel">
-              <h2 className="h2 row">
-                {towers.names[selected]} tower
-                <button className="x" onClick={() => setSelected(null)} aria-label="Close">✕</button>
-              </h2>
-              {selWallets.length === 0 ? (
-                <p className="text">No wallets live here this round.</p>
+        {(err || walletError) && (
+          <p role="alert" className="error">
+            {walletError || "Courier unavailable. Showing the last snapshot."}
+          </p>
+        )}
+        <section className="stats" aria-label="Round totals">
+          <Stat icon={Wallet} label="Total wallets" value={t.wallets} />
+          <Stat
+            icon={CircleCheck}
+            label="Claimed"
+            value={t.claimed + " / " + t.eligible}
+            tone="green"
+          />
+          <Stat
+            icon={ShieldAlert}
+            label="Scout flags"
+            value={t.flagged}
+            tone="orange"
+          />
+          <Stat
+            icon={Package}
+            label="Delivered"
+            value={fmt(t.delivered)}
+            detail="tUSD8"
+            tone="blue"
+          />
+        </section>
+        <div className="layout">
+          <MapView
+            city={city}
+            me={me}
+            selected={selected}
+            onSelect={onSelect}
+            onLayout={onLayout}
+            towers={towers}
+          />
+          <aside>
+            <section className="ccard ticket" data-testid="your-house">
+              <img src="/drop.svg" alt="" width="115" />
+              <div className="eyebrow">
+                {sample ? "Demo claim" : "Your airdrop"}
+              </div>
+              {sample ? (
+                <>
+                  <h2>
+                    {["Try a claim", "Ready to claim", "Delivered!"][demoStep]}
+                  </h2>
+                  <p className="text" aria-live="polite">
+                    {
+                      [
+                        "Follow a sample wallet from eligibility to delivery. No signature needed.",
+                        "Your sample wallet " +
+                          short(me) +
+                          " can claim " +
+                          fmt(mine?.amount) +
+                          " tUSD8.",
+                        "Your window is lit. Find the delivery in the activity feed.",
+                      ][demoStep]
+                    }
+                  </p>
+                  <button className="btn primary" onClick={tryDemo}>
+                    {
+                      ["Find my wallet", "Simulate delivery", "Reset demo"][
+                        demoStep
+                      ]
+                    }
+                    <ArrowRight />
+                  </button>
+                </>
+              ) : !me ? (
+                <>
+                  <h2>Check eligibility</h2>
+                  <p className="text">
+                    Connect your wallet to find your window and check your
+                    claim.
+                  </p>
+                  <button className="btn primary" onClick={onConnect}>
+                    <Wallet />
+                    Connect wallet
+                  </button>
+                </>
               ) : (
-                <ul className="wlist">{selWallets.map((w) => <WalletLine key={w.address} w={w} explorer={city.explorer} />)}</ul>
+                <>
+                  <h2>{short(me)}</h2>
+                  <p className="text">
+                    <span>
+                      {mine
+                        ? STATUS[mine.status].label
+                        : "Not listed this round"}
+                    </span>
+                    {mine &&
+                      ["waiting", "claimed"].includes(mine.status) &&
+                      " · " + fmt(mine.amount) + " tUSD8"}
+                    {mine?.citizen && " · Citizen"}
+                  </p>
+                  {mine?.reason && mine.status !== "claimed" && (
+                    <p className="hint">{mine.reason}</p>
+                  )}
+                  <a
+                    className="btn primary"
+                    href={mine?.claimTx ? txUrl(mine.claimTx) : "/claim"}
+                  >
+                    {mine?.claimTx
+                      ? "View transaction ↗"
+                      : mine?.status === "waiting"
+                        ? "Claim gasless"
+                        : mine?.status === "flagged"
+                          ? "Review appeal options"
+                          : "Check claim"}
+                  </a>
+                </>
               )}
             </section>
-          )}
-
-          <section className="ccard" aria-label="Courier role" data-testid="courier-role">
-            <h2 className="h2 row">Courier role {city.courier.revoked && <Tag tone="sybil">✕ Revoked</Tag>}</h2>
-            <div className="meter-head"><span>Spend cap used</span><b>{fmt(spent)} / {fmt(cap)} tUSD8</b></div>
-            <div className="meter" role="meter" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><b style={{ width: `${Math.min(100, pct)}%` }} /></div>
-            <p className="hint">
-              Max {fmt(city.courier.perClaimCap)} per claim{city.courier.expiry ? ` · expires ${wib(city.courier.expiry)}` : ""} · any Mayor can revoke
-            </p>
-          </section>
-
-          <section className="ccard" aria-label="Agent activity" data-testid="feed">
-            <h2 className="h2">Agent activity</h2>
-            <ul className="feed">
-              {scoutLine && (
-                <li>
-                  <span className="av" style={{ "--c": AGENT_COLOR.Scout }}>S</span>
-                  <div>
-                    <p className="msg">{t.flagged} wallets flagged ✕{city.scoutSummary ? `: ${city.scoutSummary}` : ""}</p>
-                    <p className="meta">Scout · report for round {city.round}</p>
-                  </div>
-                </li>
+            <section className="ccard" data-testid="courier-role">
+              <h2>
+                <Truck />
+                Courier limits
+              </h2>
+              {city.courier.revoked && (
+                <span className="error">Courier revoked</span>
               )}
-              {city.feed.slice(0, 8).map((e) => {
-                const d = describe(e, city.courier.address);
-                return (
-                  <li key={`${e.tx}-${e.kind}-${e.block}`}>
-                    <span className="av" style={{ "--c": AGENT_COLOR[d.agent] }}>{d.agent[0]}</span>
-                    <div>
-                      <p className="msg">{d.text}</p>
-                      <p className="meta">
-                        {d.agent}{hhmm(e.time) ? ` · ${hhmm(e.time)}` : ""} ·{" "}
-                        {city.sample ? <span>tx {short(e.tx)} (sample)</span> : <a href={txUrl(e.tx)} target="_blank" rel="noreferrer">tx {short(e.tx)} ↗</a>}
-                      </p>
-                    </div>
-                  </li>
-                );
-              })}
-              {city.feed.length === 0 && !scoutLine && <li className="text">No vault events yet.</li>}
-            </ul>
-          </section>
-        </aside>
+              <div className="meter-head">
+                Spend cap used <b>{pct}%</b>
+              </div>
+              <div
+                className="meter"
+                role="meter"
+                aria-label="Spend cap used"
+                aria-valuenow={Math.min(100, pct)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <b style={{ width: Math.min(100, pct) + "%" }} />
+              </div>
+              <div className="hint">
+                {fmt(spent)} of {fmt(cap)} tUSD8
+              </div>
+              <div className="pair">
+                Per claim <b>{fmt(city.courier.perClaimCap)} tUSD8 max</b>
+              </div>
+              <div className="pair">
+                Vault funding <b>{fmt(funded)} tUSD8</b>
+              </div>
+              {city.courier.expiry > 0 && (
+                <div className="pair">
+                  Expires <b>{wib(city.courier.expiry)}</b>
+                </div>
+              )}
+            </section>
+          </aside>
+        </div>
+        <section id="activity" className="ccard" data-testid="feed">
+          <div className="toolbar">
+            <h2>
+              <Activity />
+              Agent activity
+            </h2>
+            <select
+              aria-label="Filter activity"
+              value={agent}
+              onChange={(e) => setAgent(e.target.value)}
+            >
+              {[
+                "All",
+                ...new Set(events.map((d) => d.agent)),
+                ...(agent === "All" || events.some((d) => d.agent === agent)
+                  ? []
+                  : [agent]),
+              ].map((a) => (
+                <option key={a} value={a}>
+                  {a === "All" ? "All agents" : a}
+                </option>
+              ))}
+            </select>
+          </div>
+          <ul className="feed">
+            {filtered.map(({ agent, text, e }, i) => {
+              const Icon = icons[agent];
+              return (
+                <li key={i}>
+                  <b
+                    style={{
+                      color:
+                        agent === "Factory" ? "#895100" : AGENT_COLOR[agent],
+                    }}
+                  >
+                    <Icon />
+                    {agent}
+                  </b>
+                  <span>{text}</span>
+                  <small>
+                    {e?.time ? hhmm(e.time) + " WIB" : "Round " + city.round}
+                  </small>
+                  {e && !sample ? (
+                    <a href={txUrl(e.tx)} target="_blank" rel="noreferrer">
+                      {short(e.tx)} ↗
+                    </a>
+                  ) : (
+                    <small>{sample ? "Demo" : "Report"}</small>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {!filtered.length && <p className="text">No events yet.</p>}
+        </section>
       </main>
-      <footer className="foot">
-        Only tUSD8 on QDay Aevum testnet (chain 44005). Citizen ★ is list status for the next round, not a token.
-        {city.vault && !city.sample && <> Vault <a href={addressUrl(city.vault)} target="_blank" rel="noreferrer">{short(city.vault)} ↗</a></>}
+      <footer className="foot wrap">
+        Only tUSD8 on QDay Aevum testnet (chain 44005). Citizen ★ is list status
+        for the next round, not a token.
+        {city.vault && !city.sample && (
+          <>
+            {" "}
+            Vault{" "}
+            <a href={addressUrl(city.vault)} target="_blank" rel="noreferrer">
+              {short(city.vault)} ↗
+            </a>
+          </>
+        )}
       </footer>
     </>
   );
 }
 
+function CityMode() {
+  const sample = useSearchParams().get("sample") === "1";
+  return <CityScreen key={String(sample)} sample={sample} />;
+}
 export default function CityPage() {
   return (
     <Suspense fallback={null}>
-      <CityScreen />
+      <CityMode />
     </Suspense>
   );
 }
