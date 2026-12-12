@@ -37,6 +37,8 @@ try {
     await p.getByLabel("Search wallet").fill("zzzz");
     await p.getByText("No matching wallets.").waitFor();
     await click("Map");
+    await p.getByLabel("Exclude signal").selectOption("sameTiming");
+    await p.getByText("0 of 75", { exact: true }).waitFor();
     await p.getByLabel("Filter activity").selectOption("Mayor");
     assert.equal(await p.locator(".feed li").count(), 2);
     assert.deepEqual(errors, []);

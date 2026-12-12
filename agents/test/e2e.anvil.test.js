@@ -89,7 +89,11 @@ describe.skipIf(!hasAnvil)("full loop on local Aevum-shaped chain", () => {
     const q = await courier.quote(user.address);
     expect(q.eligible).toBe(true);
     const signature = await user.signTypedData(q.typedData);
-    const { hash } = await courier.relay({ account: user.address, deadline: q.deadline, signature });
+    const payload = {account:user.address,deadline:q.deadline,signature};
+    const first = courier.relay(payload);
+    await expect(courier.relay(payload)).rejects.toMatchObject({status:429});
+    const { hash } = await first;
+    expect(await courier.quote(user.address)).toMatchObject({claimed:true});
     expect(hash).toMatch(/^0x/);
     expect(await pc.readContract({ address: token, abi: tokenArt.abi, functionName: "balanceOf", args: [user.address] })).toBe(100000n);
 
@@ -100,9 +104,10 @@ describe.skipIf(!hasAnvil)("full loop on local Aevum-shaped chain", () => {
 
     // One Mayor revokes the Courier; it stops immediately
     await tx(m2, { address: vault, abi: vaultAbi, functionName: "revokeCourier", args: [courierW.account.address] });
-    const q2 = await courier.quote(KEYS[4].address);
-    const sig2 = await KEYS[4].signTypedData(q2.typedData);
-    await expect(courier.relay({ account: KEYS[4].address, deadline: q2.deadline, signature: sig2 })).rejects.toMatchObject({ status: 503 });
+    await expect(courier.quote(KEYS[4].address)).rejects.toMatchObject({status:503});
+    await expect(courier.relay({ account: KEYS[4].address, deadline:q.deadline, signature })).rejects.toMatchObject({status:503});
+    const wrong = createCourier({publicClient:pc,walletClient:courierW,vault,claims:toClaimsFile(buildTree(clean.slice(1)))});
+    await expect(wrong.quote(user.address)).rejects.toMatchObject({status:409});
 
     // City feed sees it all
     const evs = (await getLogsChunked(pc, { address: vault, fromBlock, toBlock: await pc.getBlockNumber({ cacheTime: 0 }) })).map(toCityEvent);

@@ -132,8 +132,11 @@ const after = await pc.readContract({ address: token, abi: tokenAbi, functionNam
 run.claimerTusd8 = after.toString();
 run.claimerGasSpent = (claimerGas - (await pc.getBalance({ address: claimer.address }))).toString();
 
-fs.mkdirSync("out", { recursive: true });
-fs.writeFileSync("out/testnet-run.json", JSON.stringify(run, null, 2));
-fs.writeFileSync("out/testnet-claims.json", JSON.stringify(claims, null, 2));
+// Keep local test fixtures out of the public network evidence path.
+const output = token.toLowerCase() === TUSD8.toLowerCase() ? "out" : "out/rehearsal";
+run.asset = output==="out" ? "tUSD8" : "rehearsal token";
+fs.mkdirSync(output, { recursive: true });
+fs.writeFileSync(`${output}/testnet-run.json`, JSON.stringify(run, null, 2));
+fs.writeFileSync(`${output}/testnet-claims.json`, JSON.stringify(claims, null, 2));
 console.log(`\n| Step | Tx |\n|---|---|\n${run.steps.map((s) => `| ${s.name} | [${s.hash.slice(0, 10)}…](${s.url}) |`).join("\n")}`);
 console.log(`\nVault ${run.vault} · root ${claims.root} · claimer received ${after} units, spent ${run.claimerGasSpent} wei gas`);

@@ -45,7 +45,7 @@ fs.writeFileSync(REPORT, JSON.stringify({
 let snap = await city();
 ok(snap.totals.eligible === 20 && snap.totals.flagged === 8, `/city sees 20 eligible + 8 flagged (got ${snap.totals.eligible}/${snap.totals.flagged})`);
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const p = await ctx.newPage();

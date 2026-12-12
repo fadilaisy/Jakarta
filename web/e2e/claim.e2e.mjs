@@ -14,8 +14,8 @@ const SHOTS = process.env.SHOTS ?? "e2e/shots";
 const user = privateKeyToAccount("0x" + "ab".repeat(32)); // on the list, holds 0 tQDAY
 const stranger = privateKeyToAccount("0x" + "cd".repeat(32)); // not on the list
 
-async function page(browser, { account, chainId = 44005, reject = false }) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+async function page(browser, { account, chainId = 44005, reject = false, video = false }) {
+  const ctx = await browser.newContext({ ...(video?{recordVideo:{dir:process.env.RECORD_DIR,size:{width:1440,height:900}}}:{}), viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const p = await ctx.newPage();
   await p.exposeFunction("__sign", async (json) => {
     if (reject) return { error: { code: 4001, message: "User rejected the request." } };
@@ -51,7 +51,7 @@ async function page(browser, { account, chainId = 44005, reject = false }) {
 }
 
 const ok = (cond, msg) => { if (!cond) throw new Error("FAIL: " + msg); console.log("ok -", msg); };
-const browser = await chromium.launch();
+const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 try {
   // Wrong network shows the switch button instead of the CTA
   {
@@ -83,7 +83,7 @@ try {
     await again.p.getByRole("button", { name: "Connect wallet" }).first().click();
     await again.p.getByTestId("appeal-status").filter({ hasText: "overturned" }).waitFor();
     await again.p.getByTestId("scout-counter").filter({ hasText: "1 overturned" }).waitFor();
-    ok((await again.p.getByTestId("scout-counter").textContent()).includes("50.0% false positives"), "Mayor overturns -> counter shows 1 overturned, 50.0% false positives");
+    ok((await again.p.getByTestId("scout-counter").textContent()).includes("50.0% of flags overturned"), "Mayor overturns -> counter shows 1 overturned, 50.0% of flags overturned");
     await again.p.screenshot({ path: `${SHOTS}/appeal-overturned.png`, fullPage: true });
     await again.ctx.close();
   }
@@ -100,18 +100,34 @@ try {
   }
   // Happy path: gasless claim
   {
-    const { p, ctx } = await page(browser, { account: user });
+    const video=!!process.env.RECORD_DIR;
+    const { p, ctx } = await page(browser, { account: user, video });
+    const hold = async (ms) => {if(video)await p.waitForTimeout(ms)};
+    await hold(1800);
     await p.getByRole("button", { name: "Connect wallet" }).first().click();
     await p.getByTestId("eligibility").filter({ hasText: "✓ Eligible" }).waitFor();
     ok((await p.getByTestId("amount").textContent()) === "0.100000 tUSD8", "eligible, amount 0.100000 tUSD8");
     await p.screenshot({ path: `${SHOTS}/claim-1-eligible.png`, fullPage: true });
+    await hold(3000);
     await p.getByRole("button", { name: "Sign claim (no gas)" }).click();
     ok((await p.getByTestId("plain-line").textContent()).includes("deliver 0.1 tUSD8"), "plain-language line shown");
     await p.screenshot({ path: `${SHOTS}/claim-2-review.png`, fullPage: true });
+    await hold(3500);
     await p.getByRole("button", { name: "Sign", exact: true }).click();
     await p.getByText(/^block /).waitFor({ timeout: 20000 });
     ok((await p.getByTestId("window").getAttribute("fill")) === "var(--lit)", "confirmed -> window lit");
     await p.screenshot({ path: `${SHOTS}/claim-3-confirmed.png`, fullPage: true });
+    await hold(2800);
+    await p.getByText("View verified receipt").click();
+    await p.getByTestId("receipt").waitFor({timeout:10000});
+    ok((await p.getByTestId("receipt").innerText()).includes("0.1 tUSD8"), "independent RPC verification");
+    await p.screenshot({path:SHOTS+"/receipt.png",fullPage:true});
+    if(video){
+      await hold(4200);
+      await p.goto(BASE+"/city");
+      await p.locator(".win").first().waitFor({state:"attached"});
+      await hold(3600);
+    }
     await ctx.close();
   }
   // Already claimed

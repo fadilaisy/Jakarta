@@ -5,6 +5,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import TopBar from "../../components/TopBar";
+import ScoutImpact from "../../components/ScoutImpact";
 import MapView from "../../components/MapView";
 import {
   Wallet,
@@ -193,12 +194,20 @@ function CityScreen({ sample }) {
         <TopBar active="City" address={me} onConnect={onConnect} />
         <main className="body fallback">
           <img src="/drop.svg" alt="" width="140" />
-          <h1>{err ? "The city is offline" : "Connecting to Aevum…"}</h1>
+          <h1>
+            {err === "NO_PUBLISHED_ROUND"
+              ? "No published round"
+              : err
+                ? "The city is offline"
+                : "Connecting to Aevum…"}
+          </h1>
           {walletError && <p role="alert">{walletError}</p>}
           <p className="text" role="status">
-            {err
-              ? `Waiting for the Courier service. We’ll retry automatically every four seconds.`
-              : "Loading the city…"}
+            {err === "NO_PUBLISHED_ROUND"
+              ? "The organizer hasn’t published a claim list yet. Explore the demo while you wait."
+              : err
+                ? `Waiting for the Courier service. We’ll retry automatically every four seconds.`
+                : "Loading the city…"}
           </p>
           {err && (
             <a className="btn secondary" href="/city?sample=1">
@@ -361,10 +370,12 @@ function CityScreen({ sample }) {
                   )}
                   <a
                     className="btn primary"
-                    href={mine?.claimTx ? txUrl(mine.claimTx) : "/claim"}
+                    href={
+                      mine?.claimTx ? "/verify?tx=" + mine.claimTx : "/claim"
+                    }
                   >
                     {mine?.claimTx
-                      ? "View transaction ↗"
+                      ? "Verify delivery →"
                       : mine?.status === "waiting"
                         ? "Claim gasless"
                         : mine?.status === "flagged"
@@ -404,6 +415,16 @@ function CityScreen({ sample }) {
               <div className="pair">
                 Vault funding <b>{fmt(funded)} tUSD8</b>
               </div>
+              {city.reconciliation && (
+                <div className="pair">
+                  Block {city.head}
+                  <b>
+                    {city.reconciliation.matches
+                      ? "Claims match vault"
+                      : "Check event history"}
+                  </b>
+                </div>
+              )}
               {city.courier.expiry > 0 && (
                 <div className="pair">
                   Expires <b>{wib(city.courier.expiry)}</b>
@@ -412,6 +433,7 @@ function CityScreen({ sample }) {
             </section>
           </aside>
         </div>
+        <ScoutImpact impact={city.impact} />
         <section id="activity" className="ccard" data-testid="feed">
           <div className="toolbar">
             <h2>
@@ -454,7 +476,11 @@ function CityScreen({ sample }) {
                   <small>
                     {e?.time ? hhmm(e.time) + " WIB" : "Round " + city.round}
                   </small>
-                  {e && !sample ? (
+                  {e &&
+                  !sample &&
+                  ["claim", "courier-delivery"].includes(e.kind) ? (
+                    <a href={"/verify?tx=" + e.tx}>Verify delivery →</a>
+                  ) : e && !sample ? (
                     <a href={txUrl(e.tx)} target="_blank" rel="noreferrer">
                       {short(e.tx)} ↗
                     </a>

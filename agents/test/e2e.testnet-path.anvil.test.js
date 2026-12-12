@@ -39,7 +39,7 @@ describe.skipIf(!hasAnvil)("testnet-path script (rehearsal)", () => {
       env: { ...process.env, ...KEYS, AEVUM_RPC_URL: RPC, AEVUM_RPC_URLS: RPC, TOKEN: token },
       encoding: "utf8",
     });
-    const run = JSON.parse(fs.readFileSync(new URL("../out/testnet-run.json", import.meta.url)));
+    const run = JSON.parse(fs.readFileSync(new URL("../out/rehearsal/testnet-run.json", import.meta.url)));
     expect(run.steps.map((s) => s.name)).toEqual([
       "Deploy AirdropVault",
       "Fund vault (EIP-3009 receiveWithAuthorization)",
@@ -49,6 +49,7 @@ describe.skipIf(!hasAnvil)("testnet-path script (rehearsal)", () => {
       "Mayor B approves Courier",
       "Gasless claim relayed by Courier",
     ]);
+    expect(run.asset).toBe("rehearsal token");
     expect(run.bytecodeMatch).toBe(true);
     expect(run.claimerTusd8).toBe("100000");
     expect(run.claimerGasSpent).toBe("0");

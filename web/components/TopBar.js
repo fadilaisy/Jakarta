@@ -1,6 +1,13 @@
 import Link from "next/link";
-import { Map, PackageOpen, Activity, Wallet, Layers } from "lucide-react";
-import { short } from "../lib/aevum";
+import {
+  Map,
+  PackageOpen,
+  Activity,
+  Wallet,
+  Layers,
+  BadgeCheck,
+} from "lucide-react";
+import { short, LOCAL_RPC } from "../lib/aevum";
 
 export default function TopBar({ active, address, onConnect, sample = false }) {
   const city = sample ? "/city?sample=1" : "/city";
@@ -32,9 +39,23 @@ export default function TopBar({ active, address, onConnect, sample = false }) {
             <Activity />
             Activity
           </a>
+          <Link
+            className="nav"
+            href="/verify"
+            aria-current={active === "Verify" ? "page" : undefined}
+          >
+            <BadgeCheck />
+            Verify
+          </Link>
         </nav>
-        <span className="network">Aevum testnet</span>
-        {sample ? (
+        <span className="network">
+          {LOCAL_RPC ? "Local rehearsal" : "Aevum testnet"}
+        </span>
+        {active === "Verify" ? (
+          <Link href="/claim" className="wallet">
+            Claim →
+          </Link>
+        ) : sample ? (
           <a className="wallet" href="/city">
             Exit demo ↗
           </a>

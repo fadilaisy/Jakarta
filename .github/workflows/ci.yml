@@ -17,3 +17,6 @@ jobs:
       - name: Agents (unit + anvil end-to-end)
         working-directory: agents
         run: npm ci && npm test
+      - name: Verify receipts and build web app
+        working-directory: web
+        run: npm ci && node --test test/settlement.test.mjs && npm run build

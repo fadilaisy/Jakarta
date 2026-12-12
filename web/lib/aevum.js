@@ -2,6 +2,7 @@
 import { defineChain } from "viem";
 
 export const RPC_URL = process.env.NEXT_PUBLIC_RPC_URL ?? "https://rpc-test.qday.info";
+export const LOCAL_RPC = ["localhost","127.0.0.1","[::1]"].includes(new URL(RPC_URL).hostname);
 export const EXPLORER = process.env.NEXT_PUBLIC_EXPLORER ?? "https://explorer-test.qday.info";
 export const COURIER_URL = process.env.NEXT_PUBLIC_COURIER_URL ?? "http://localhost:8787";
 

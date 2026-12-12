@@ -6,7 +6,15 @@ import TopBar from "../../components/TopBar";
 import MiniHouse from "../../components/MiniHouse";
 import Appeal from "../../components/Appeal";
 import ScoutCounter from "../../components/ScoutCounter";
-import { short, tusd8, txUrl, addressUrl, wib, clock } from "../../lib/aevum";
+import {
+  LOCAL_RPC,
+  short,
+  tusd8,
+  txUrl,
+  addressUrl,
+  wib,
+  clock,
+} from "../../lib/aevum";
 import {
   hasWallet,
   connect,
@@ -17,12 +25,12 @@ import {
 import {
   quote as getQuote,
   relay,
-  reviveTypedData,
   savePending,
   loadPending,
   clearPending,
 } from "../../lib/courier";
 
+import { verifyQuote, verifySettlement } from "../../lib/settlement.mjs";
 const AEVUM = 44005;
 
 function KV({ k, v, testid }) {
@@ -80,17 +88,26 @@ export default function ClaimPage() {
       setErr("");
       try {
         const res = await getQuote(wallet.address);
+        if (res.eligible && !res.claimed)
+          res.typedData = await verifyQuote(res, wallet.address);
         if (stop) return;
         setQ(res);
         if (!res.eligible) return setPhase("not-eligible");
         if (res.claimed) return setPhase("claimed");
         const pending = loadPending();
-        if (pending?.account?.toLowerCase() === wallet.address.toLowerCase())
+        if (
+          pending?.account?.toLowerCase() === wallet.address.toLowerCase() &&
+          pending.vault === res.typedData.domain.verifyingContract &&
+          pending.round === res.round &&
+          pending.courier === res.typedData.message.courier &&
+          pending.amount === res.amount &&
+          pending.deadline > Date.now() / 1000
+        )
           return setPhase("paused");
         setPhase("ready");
       } catch (e) {
         if (!stop) {
-          setErr(`Can't reach the Courier: ${e.message}`);
+          setErr(`Eligibility check failed. ${e.shortMessage || e.message}`);
           setPhase("error");
         }
       }
@@ -116,7 +133,19 @@ export default function ClaimPage() {
     try {
       const res = await relay(payload);
       clearPending();
-      setT((x) => ({ ...x, hash: res.hash, block: res.blockNumber }));
+      setT((x) => ({ ...x, hash: res.hash }));
+      let receipt;
+      try {
+        receipt = await verifySettlement(res.hash, payload);
+      } catch (e) {
+        setErr(
+          "Transaction submitted. Verification failed. " +
+            (e.shortMessage || e.message),
+        );
+        setPhase("error");
+        return;
+      }
+      setT((x) => ({ ...x, hash: res.hash, block: receipt.block, receipt }));
       setPhase("done");
     } catch (e) {
       if (e.status === 503) {
@@ -124,7 +153,7 @@ export default function ClaimPage() {
         return setPhase("paused");
       }
       if (/expired/i.test(e.message)) return setPhase("expired");
-      if (/already|claimed/i.test(e.message)) return setPhase("claimed");
+
       setErr(e.message);
       setPhase("error");
     }
@@ -134,17 +163,18 @@ export default function ClaimPage() {
     setErr("");
     setPhase("signing");
     try {
-      // Fresh quote so the deadline is new (covers "Sign again" too).
-      const fresh = await getQuote(wallet.address);
-      setQ(fresh);
-      const signature = await signClaim(
-        wallet.address,
-        reviveTypedData(fresh.typedData),
-      );
+      // Sign the exact reviewed fields. Never silently substitute a new quote.
+      if (q.deadline <= Date.now() / 1000) return setPhase("expired");
+      const request = await verifyQuote(q, wallet.address);
+      const signature = await signClaim(wallet.address, request);
       setT({ signedAt: clock() });
       await deliver({
         account: wallet.address,
-        deadline: fresh.deadline,
+        deadline: q.deadline,
+        vault: request.domain.verifyingContract,
+        amount: q.amount,
+        round: q.round,
+        courier: request.message.courier,
         signature,
       });
     } catch (e) {
@@ -159,7 +189,15 @@ export default function ClaimPage() {
 
   async function onRetryPending() {
     const p = loadPending();
-    if (!p) return setPhase("ready");
+    if (
+      !p ||
+      p.account.toLowerCase() !== wallet.address.toLowerCase() ||
+      p.round !== q.round ||
+      p.courier !== q.typedData.message.courier ||
+      p.vault !== q.typedData.domain.verifyingContract ||
+      p.amount !== q.amount
+    )
+      return refresh();
     if (Number(p.deadline) < Date.now() / 1000) {
       clearPending();
       return setPhase("expired");
@@ -182,7 +220,9 @@ export default function ClaimPage() {
       <main className="claim wrap">
         <div className="claim-intro">
           <img src="/drop.svg" width="155" alt="" />
-          <div className="eyebrow">Aevum testnet · 44005</div>
+          <div className="eyebrow">
+            {LOCAL_RPC ? "Local rehearsal" : "Aevum testnet"} · 44005
+          </div>
           <h1 className="h1">Claim your tUSD8</h1>
           <p className="lede">
             You sign a message. The Courier sends the transaction and pays the
@@ -226,7 +266,9 @@ export default function ClaimPage() {
               v={
                 wrongNetwork
                   ? `Wrong network (${wallet.chainId})`
-                  : "QDay Aevum testnet (44005)"
+                  : LOCAL_RPC
+                    ? "Local rehearsal (44005)"
+                    : "QDay Aevum testnet (44005)"
               }
             />
             <div className="kv">
@@ -290,6 +332,9 @@ export default function ClaimPage() {
           >
             <h2 className="h2">2 · Sign in wallet</h2>
             <span className="tag">Step 2 of 3</span>
+            <p className="text">
+              ✓ Allocation matches the on-chain Merkle root.
+            </p>
             <div className="request">
               <p className="title">Signature request (no gas)</p>
               {amount && (
@@ -373,11 +418,14 @@ export default function ClaimPage() {
               done={t.hash}
               label="Sent to chain"
               meta={
-                t.hash && (
+                t.hash &&
+                (LOCAL_RPC ? (
+                  <code>{short(t.hash)}</code>
+                ) : (
                   <a href={txUrl(t.hash)} target="_blank" rel="noreferrer">
                     tx {short(t.hash)} ↗
                   </a>
-                )
+                ))
               }
             />
             <Step
@@ -387,26 +435,33 @@ export default function ClaimPage() {
                 t.block && `block ${Number(t.block).toLocaleString("en-US")}`
               }
             />
+            {t.receipt && (
+              <a className="btn primary" href={"/verify?tx=" + t.hash}>
+                View verified receipt →
+              </a>
+            )}
             <div className="mini-city">
               <span className="caption">Your house in the city</span>
               <MiniHouse lit={phase === "done" || phase === "claimed"} />
             </div>
             <div className="btns">
-              <a
-                className="btn secondary"
-                href={
-                  t.hash
-                    ? txUrl(t.hash)
-                    : wallet
-                      ? addressUrl(wallet.address)
-                      : "#"
-                }
-                target="_blank"
-                rel="noreferrer"
-                aria-disabled={!wallet}
-              >
-                View in explorer ↗
-              </a>
+              {!LOCAL_RPC && (
+                <a
+                  className="btn secondary"
+                  href={
+                    t.hash
+                      ? txUrl(t.hash)
+                      : wallet
+                        ? addressUrl(wallet.address)
+                        : "#"
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-disabled={!wallet}
+                >
+                  View in explorer ↗
+                </a>
+              )}
               <a className="btn secondary" href="/">
                 Back to city
               </a>
@@ -422,9 +477,13 @@ export default function ClaimPage() {
               <h2 className="h2">Already claimed</h2>
               <p className="text">
                 {t.hash ? (
-                  <a href={txUrl(t.hash)} target="_blank" rel="noreferrer">
-                    tx {short(t.hash)} ↗
-                  </a>
+                  LOCAL_RPC ? (
+                    <code>{short(t.hash)}</code>
+                  ) : (
+                    <a href={txUrl(t.hash)} target="_blank" rel="noreferrer">
+                      tx {short(t.hash)} ↗
+                    </a>
+                  )
                 ) : (
                   <a
                     href={addressUrl(wallet?.address)}
@@ -441,8 +500,8 @@ export default function ClaimPage() {
             <section className="card state" data-testid="state-paused">
               <h2 className="h2">Courier paused</h2>
               <p className="text">
-                Courier was revoked or hit its cap. Your signature is saved; it
-                will be sent when the Courier is back.
+                Courier was revoked or hit its cap. Your signature is saved in
+                this browser. Retry when the Courier is back.
               </p>
               <button
                 className="btn secondary"
@@ -462,9 +521,9 @@ export default function ClaimPage() {
               <button
                 className="btn primary"
                 style={{ alignSelf: "flex-start" }}
-                onClick={() => setPhase("review")}
+                onClick={refresh}
               >
-                Sign again
+                Refresh eligibility
               </button>
             </section>
           )}
@@ -474,6 +533,11 @@ export default function ClaimPage() {
               <p className="error" role="alert">
                 {err}
               </p>
+              {t.hash && (
+                <a href={"/verify?tx=" + t.hash}>
+                  Check the submitted transaction before retrying →
+                </a>
+              )}
               <button className="btn primary" onClick={refresh}>
                 Retry
               </button>
